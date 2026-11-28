@@ -1,0 +1,2363 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>ショート動画作成メーカー</title>
+    <style>
+      :root {
+        --bg: #1f1f1f;
+        --panel: #2a2a2a;
+        --panel-head: #343434;
+        --surface: #242424;
+        --border: #141414;
+        --border-soft: #454545;
+        --field-bg: #191919;
+        --text: #e8e8e8;
+        --dim: #a6a6a6;
+        --accent: #5aa2d6;
+        --keyframe: #ffd75e;
+        --playhead: #e5484d;
+        --danger: #ff9d9d;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+        font-size: 14px;
+      }
+      button, [role="button"], select, input:not([type="checkbox"]) { min-height: 2rem; }
+      button { font-family: inherit; cursor: pointer; }
+      input, select, textarea { font-family: inherit; }
+
+      .tool-btn {
+        min-height: 32px;
+        padding: 4px 10px;
+        background: #3a3a3a;
+        color: var(--text);
+        border: 1px solid #4c4c4c;
+        border-radius: 3px;
+        font-size: 12px;
+        line-height: 1.3;
+      }
+      .tool-btn:hover { background: #464646; }
+      .tool-btn.accent { border-color: var(--accent); color: var(--accent); background: transparent; }
+      .tool-btn.danger { border-color: #7a3434; color: var(--danger); background: transparent; }
+      .tool-btn.on { border-color: var(--accent); color: var(--accent); }
+      .field {
+        background: var(--field-bg);
+        border: 1px solid var(--border-soft);
+        color: var(--text);
+        border-radius: 3px;
+        padding: 4px 6px;
+        font-size: 12px;
+      }
+      .panel { background: var(--panel); border: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; }
+      .panel-head {
+        display: flex; align-items: center; gap: 8px;
+        padding: 6px 10px;
+        background: var(--panel-head);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px; color: #d4d4d4;
+        min-height: 36px;
+      }
+      .dim { color: var(--dim); }
+      .small { font-size: 11px; }
+      .row-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; }
+      .row-label > span:first-child { font-size: 12px; color: var(--dim); }
+
+      /* ---- レイアウト ---- */
+      .app { display: flex; flex-direction: column; min-height: 100vh; }
+      header.topbar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        background: #262626; border-bottom: 1px solid #000;
+        padding: 6px 10px;
+        position: sticky; top: 0; z-index: 30;
+      }
+      .app-name { font-size: 15px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
+      .free-note { font-size: 11px; color: var(--dim); white-space: nowrap; }
+      .topbar .spacer { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      #saveStatus { font-size: 11px; }
+      .work { flex: 1; display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+      @media (min-width: 1024px) {
+        .work {
+          display: grid;
+          grid-template-columns: 248px minmax(0, 1fr) 344px;
+          grid-template-rows: minmax(0, 1fr) auto;
+          gap: 6px;
+        }
+        #projectPanel { grid-column: 1; grid-row: 1; }
+        #compPanel { grid-column: 2; grid-row: 1; }
+        #rightPanel { grid-column: 3; grid-row: 1; }
+        #timelinePanel { grid-column: 1 / -1; grid-row: 2; }
+      }
+      #compPanel { order: 1; }
+      #timelinePanel { order: 2; }
+      #rightPanel { order: 3; }
+      #projectPanel { order: 4; }
+      @media (min-width: 1024px) {
+        #compPanel, #timelinePanel, #rightPanel, #projectPanel { order: initial; }
+      }
+
+      /* ---- コンポジション ---- */
+      .comp-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; flex: 1; }
+      #comp {
+        position: relative; width: min(400px, 100%);
+        aspect-ratio: 1080 / 1920;
+        background: #000; overflow: hidden;
+        box-shadow: 0 0 0 1px #3d3d3d;
+      }
+      @media (min-width: 1024px) {
+        #comp { width: min(400px, calc((100vh - 330px) * var(--comp-ar, 0.5625))); min-width: 200px; }
+      }
+      .slot { position: absolute; left: 0; right: 0; overflow: hidden; }
+      #slotTop { top: 0; height: 34.15%; }
+      #slotCenter { top: 34.15%; height: 31.7%; background: #000; }
+      #slotBottom { bottom: 0; height: 34.15%; }
+      .slot-bg { position: absolute; inset: 0; background: #000; overflow: hidden; }
+      .slot-bg video { width: 100%; height: 100%; object-fit: cover; filter: blur(16px) brightness(.7); transform: scale(1.25); }
+      .slot-bg.blur-fallback {
+        background: linear-gradient(160deg, #2e5d3a, #3f7d4e 35%, #274b63 65%, #1c2f4a);
+        filter: blur(14px) brightness(.75); transform: scale(1.15);
+      }
+      .slot-layers { position: absolute; inset: 0; }
+      #overlayLayers { position: absolute; inset: 0; pointer-events: none; }
+      .layer-el { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: auto; cursor: grab; }
+      .layer-el:active { cursor: grabbing; }
+      .layer-el video.media, .layer-el img.media { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .media-missing {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+        width: 100%; height: 100%; padding: 10px; text-align: center;
+        background: #232323; border: 1px dashed #555; color: var(--dim); font-size: 12px;
+      }
+      .flash-el { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+      .inline-editor {
+        position: absolute; z-index: 6; width: 92%;
+        background: rgba(10,10,10,.88); color: #fff;
+        border: 1px solid var(--accent); border-radius: 4px;
+        text-align: center; line-height: 1.3; padding: 6px;
+        font-family: 'Hiragino Maru Gothic ProN','Hiragino Kaku Gothic ProN','Yu Gothic UI',sans-serif;
+      }
+      .comp-meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--dim); }
+      .comp-meta .now { color: var(--text); font-variant-numeric: tabular-nums; }
+
+      /* ---- 素材パネル ---- */
+      .asset-list { list-style: none; margin: 0; padding: 0; }
+      .asset-row { display: flex; align-items: center; gap: 6px; border-bottom: 1px solid #222; padding: 7px 8px; font-size: 12px; flex-wrap: wrap; }
+      .kind-badge { flex-shrink: 0; background: #3d3d3d; padding: 2px 5px; font-size: 10px; border-radius: 2px; }
+      .asset-name { flex: 1 1 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .file-ok { color: var(--accent); }
+      .file-ng { color: var(--keyframe); }
+
+      /* ---- 右パネル ---- */
+      .tabs { display: flex; border-bottom: 1px solid var(--border); }
+      .tabs button {
+        flex: 1; min-height: 38px; padding: 6px 2px; font-size: 12px;
+        background: var(--panel-head); color: var(--dim); border: none;
+        border-bottom: 2px solid transparent;
+      }
+      .tabs button[aria-selected="true"] { background: var(--panel); color: var(--text); border-bottom-color: var(--accent); }
+      #rightBody { padding: 10px; overflow-y: auto; flex: 1; }
+      @media (max-width: 1023px) { #rightBody { max-height: 70vh; } }
+      .fx-box { border: 1px solid var(--border-soft); background: var(--surface); padding: 8px; margin-bottom: 8px; }
+      .kf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 2px 0 2px 4px; }
+      .prop-block { border-bottom: 1px solid #222; padding-bottom: 8px; margin-bottom: 8px; }
+      .preset-row { display: flex; align-items: flex-start; gap: 8px; border-bottom: 1px solid #222; padding: 6px 0; }
+
+      /* ---- タイムライン ---- */
+      .tl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+      .tl-tools .sep { width: 1px; height: 22px; background: var(--border-soft); margin: 0 2px; }
+      #kfBar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: #2e2a1c; font-size: 12px; }
+      .tl-body { display: flex; min-width: 0; }
+      .tl-names { width: 132px; flex-shrink: 0; border-right: 1px solid var(--border); }
+      @media (min-width: 640px) { .tl-names { width: 196px; } }
+      .tl-names .tl-corner { height: 26px; display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: var(--dim); border-bottom: 1px solid var(--border); }
+      .tl-name-row { height: 34px; display: flex; align-items: center; gap: 2px; padding: 0 4px; border-bottom: 1px solid #222; }
+      .tl-name-row.selected { background: #3d5a76; }
+      .tl-name-btn { flex: 1; min-width: 0; background: none; border: none; color: var(--text); text-align: left; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 2px; }
+      .type-badge { display: inline-block; padding: 0 4px; font-size: 10px; color: #fff; border-radius: 2px; margin-right: 4px; }
+      .eye-btn { min-width: 30px; padding: 2px 4px; background: #3a3a3a; border: 1px solid #4c4c4c; border-radius: 3px; color: var(--text); font-size: 11px; }
+      .drag-handle { cursor: grab; color: var(--dim); padding: 6px 3px; font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; }
+      .drag-handle:active { cursor: grabbing; }
+      .tl-tracks { position: relative; flex: 1; min-width: 0; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+      .tl-ruler { position: relative; height: 26px; border-bottom: 1px solid var(--border); overflow: hidden; }
+      .tl-ruler span { position: absolute; top: 13px; font-size: 10px; color: var(--dim); transform: translateX(2px); white-space: nowrap; }
+      .tl-track-row { position: relative; height: 34px; border-bottom: 1px solid #222; overflow: hidden; }
+      .tl-bar {
+        position: absolute; top: 4px; height: 26px; min-height: 26px;
+        border-radius: 3px; border: 1px solid rgba(0,0,0,.6);
+        color: #fff; font-size: 10px; text-align: left; padding: 2px 5px;
+        overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+        touch-action: none;
+      }
+      .tl-bar.selected { outline: 2px solid var(--accent); }
+      .tl-bar .trim { position: absolute; top: 0; width: 10px; height: 100%; cursor: ew-resize; }
+      .tl-bar .trim.l { left: 0; } .tl-bar .trim.r { right: 0; }
+      .kf-mark { position: absolute; top: 10px; transform: translateX(-50%); color: var(--keyframe); font-size: 11px; pointer-events: none; }
+      .kf-dot {
+        position: absolute; top: 50%; transform: translate(-50%, -50%);
+        background: none; border: none; color: var(--keyframe);
+        font-size: 14px; line-height: 1; padding: 8px 5px; min-height: 30px;
+        cursor: ew-resize; touch-action: none; z-index: 3;
+      }
+      .kf-dot.selected { color: #fff; text-shadow: 0 0 0 2px var(--accent); border-radius: 50%; }
+      #playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--playhead); pointer-events: none; z-index: 4; }
+      #playhead::before { content: ""; position: absolute; top: 2px; left: -4.5px; width: 11px; height: 11px; background: var(--playhead); transform: rotate(45deg); }
+
+      /* ---- ダイアログ ---- */
+      .modal-backdrop {
+        position: fixed; inset: 0; z-index: 60;
+        background: rgba(0,0,0,.62);
+        display: flex; align-items: center; justify-content: center;
+        padding: 16px;
+      }
+      .modal-backdrop[hidden] { display: none; }
+      .modal { width: min(430px, 94vw); max-height: 90vh; overflow-y: auto; }
+      .modal .body { padding: 12px; }
+
+      .error-bar { background: #4a2323; color: #ffb4b4; font-size: 12px; padding: 6px 12px; }
+      .section-title { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
+      .divider { border-top: 1px solid var(--border-soft); margin-top: 12px; padding-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <span class="app-name">ショート動画作成メーカー</span>
+        <span class="free-note">無料で使えるブラウザ版（インストール不要）</span>
+        <input id="projectName" class="field" style="width:200px" aria-label="プロジェクト名" />
+        <span id="saveStatus" class="dim" aria-label="保存状態"></span>
+        <span class="spacer" id="topActions"></span>
+      </header>
+      <p id="errorBar" class="error-bar" role="alert" hidden></p>
+
+      <div class="work">
+        <!-- プロジェクト（素材）パネル -->
+        <aside class="panel" id="projectPanel">
+          <div class="panel-head">プロジェクト（素材）</div>
+          <div id="assetArea" style="flex:1; overflow-y:auto;"></div>
+          <div class="divider" style="margin:0; padding:10px;">
+            <p class="section-title">素材を取り込む</p>
+            <button type="button" class="tool-btn" id="addAssetBtn" aria-label="ファイルを選んで素材を追加">ファイルを選んで追加</button>
+            <p class="small dim" style="margin:8px 0 0;">
+              選んだファイルはこのブラウザの中だけで使われ、どこにもアップロードされません。
+              プロジェクトファイル（JSON）には素材の名前だけが記録されるため、開き直したときは素材の「再選択」が必要です。
+            </p>
+          </div>
+          <div class="divider" style="margin:0; padding:10px;">
+            <p class="section-title">レイヤーを追加</p>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <select id="newLayerType" class="field" style="flex:1" aria-label="追加するレイヤーの種類">
+                <option value="text">テキスト</option>
+                <option value="video">映像</option>
+                <option value="image">画像</option>
+                <option value="audio">音声</option>
+                <option value="solid">平面</option>
+              </select>
+              <button type="button" class="tool-btn" id="addLayerBtn" aria-label="レイヤーを追加する">追加</button>
+            </div>
+            <p class="small dim" id="layerCount" style="margin:8px 0 0;"></p>
+          </div>
+        </aside>
+
+        <!-- コンポジションパネル -->
+        <main class="panel" id="compPanel">
+          <div class="panel-head">
+            <span>コンポジション：<span id="compName"></span></span>
+            <span style="margin-left:auto; display:flex; gap:6px;">
+              <button type="button" class="tool-btn" id="compSettingsBtn" aria-label="コンポジション設定を開く">コンポ設定</button>
+              <button type="button" class="tool-btn" id="compPlayBtn" aria-label="プレビュー再生／停止">▶ 再生</button>
+            </span>
+          </div>
+          <div class="comp-wrap">
+            <div id="comp" aria-label="コンポジションプレビュー">
+              <div class="slot" id="slotTop"><div class="slot-bg"></div><div class="slot-layers"></div></div>
+              <div class="slot" id="slotCenter"><div class="slot-layers"></div></div>
+              <div class="slot" id="slotBottom"><div class="slot-bg"></div><div class="slot-layers"></div></div>
+              <div id="overlayLayers"></div>
+            </div>
+            <div class="comp-meta">
+              <span id="compSize"></span>
+              <span id="compFps"></span>
+              <span class="now" id="compTime">00:00.00</span>
+              <span>/ <span id="compDur">00:10.00</span></span>
+              <span class="small">レイヤーはドラッグで移動、テキストはダブルクリックで編集</span>
+            </div>
+          </div>
+        </main>
+
+        <!-- 右パネル -->
+        <aside class="panel" id="rightPanel">
+          <div class="tabs" role="tablist" aria-label="右パネル">
+            <button type="button" role="tab" data-tab="props" aria-label="タブ：プロパティ">プロパティ</button>
+            <button type="button" role="tab" data-tab="effects" aria-label="タブ：エフェクト＆プリセット">エフェクト＆プリセット</button>
+            <button type="button" role="tab" data-tab="text" aria-label="タブ：文字">文字</button>
+          </div>
+          <div id="rightBody"></div>
+        </aside>
+
+        <!-- タイムライン -->
+        <div class="panel" id="timelinePanel">
+          <div class="panel-head">
+            <span>タイムライン：<span id="tlName"></span></span>
+            <span style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+              <button type="button" class="tool-btn" id="tlStartBtn" aria-label="先頭へ">⏮</button>
+              <button type="button" class="tool-btn" id="tlPlayBtn" aria-label="再生／一時停止">▶ 再生</button>
+              <span id="tlTime" style="font-variant-numeric:tabular-nums;">00:00.00</span>
+            </span>
+          </div>
+          <div class="tl-tools" id="tlTools"></div>
+          <div id="kfBar" hidden></div>
+          <div class="tl-body">
+            <div class="tl-names" id="tlNames"></div>
+            <div class="tl-tracks" id="tlTracks" role="slider" aria-label="再生ヘッド位置" tabindex="0"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- コンポジション設定ダイアログ -->
+    <div id="compDialog" class="modal-backdrop" hidden>
+      <div class="modal panel" role="dialog" aria-modal="true" aria-label="コンポジション設定">
+        <div class="panel-head">コンポジション設定</div>
+        <div class="body">
+          <label class="row-label"><span>幅（px）</span><input type="number" class="field" style="width:130px" id="dlgW" min="120" max="4320" step="10" aria-label="幅（px）" /></label>
+          <label class="row-label"><span>高さ（px）</span><input type="number" class="field" style="width:130px" id="dlgH" min="120" max="4320" step="10" aria-label="高さ（px）" /></label>
+          <label class="row-label"><span>フレームレート（fps）</span><input type="number" class="field" style="width:130px" id="dlgFps" min="1" max="120" step="1" aria-label="フレームレート（fps）" /></label>
+          <label class="row-label"><span>尺（秒）</span><input type="number" class="field" style="width:130px" id="dlgDur" min="1" max="600" step="0.5" aria-label="尺（秒）" /></label>
+          <p class="small dim" style="margin:10px 0 0;">中央の映像エリアは 16:9 として計算し、残りを上下の余白に割り振ります。</p>
+          <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
+            <button type="button" class="tool-btn" id="dlgCancel">キャンセル</button>
+            <button type="button" class="tool-btn accent" id="dlgApply">適用</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="audioBin" hidden></div>
+    <input type="file" id="openJsonInput" accept=".json,application/json" hidden />
+    <input type="file" id="assetFileInput" accept="video/*,image/*,audio/*" multiple hidden />
+    <input type="file" id="relinkFileInput" accept="video/*,image/*,audio/*" hidden />
+
+<script>
+"use strict";
+/* ============================================================
+   ショート動画作成メーカー — データモデル
+   手元版と互換のプロジェクトJSON形式：
+   コンポジション + レイヤー配列（下→上の合成順）。
+   プロパティは「基準値 + キーフレーム列」で持ち、評価器が補間する。
+   ============================================================ */
+
+function easeBezier(p) {
+  var x1 = 0.42, y1 = 0, x2 = 0.58, y2 = 1;
+  var lo = 0, hi = 1, u = p, i, x;
+  for (i = 0; i < 24; i++) {
+    u = (lo + hi) / 2;
+    x = 3 * (1 - u) * (1 - u) * u * x1 + 3 * (1 - u) * u * u * x2 + u * u * u;
+    if (x < p) lo = u; else hi = u;
+  }
+  return 3 * (1 - u) * (1 - u) * u * y1 + 3 * (1 - u) * u * u * y2 + u * u * u;
+}
+
+function applyEasing(name, p) {
+  var t = Math.min(1, Math.max(0, p));
+  switch (name) {
+    case "linear": return t;
+    case "easeIn": return t * t * t;
+    case "overshoot": {
+      var c = 1.70158, q = t - 1;
+      return 1 + (c + 1) * q * q * q + c * q * q;
+    }
+    case "easeInOut": return easeBezier(t);
+    case "easeOut":
+    default: return 1 - Math.pow(1 - t, 3);
+  }
+}
+
+function evalProp(prop, t) {
+  var kfs = prop.keyframes.slice().sort(function (a, b) { return a.time - b.time; });
+  if (kfs.length === 0) return prop.value;
+  var first = kfs[0], last = kfs[kfs.length - 1];
+  if (t <= first.time) return first.value;
+  if (t >= last.time) return last.value;
+  for (var i = 0; i < kfs.length - 1; i++) {
+    var a = kfs[i], b = kfs[i + 1];
+    if (t >= a.time && t <= b.time) {
+      if (a.interpolation === "hold") return a.value;
+      var span = b.time - a.time;
+      var p = span <= 0 ? 1 : (t - a.time) / span;
+      var eased = a.interpolation === "bezier" ? easeBezier(p) : p;
+      return a.value + (b.value - a.value) * eased;
+    }
+  }
+  return last.value;
+}
+
+var PROP_KEYS = ["x", "y", "scale", "rotation", "opacity"];
+var PROP_LABELS = { x: "位置 X", y: "位置 Y", scale: "スケール %", rotation: "回転 °", opacity: "不透明度 %" };
+
+function evalLayerProps(layer, t) {
+  var out = {};
+  PROP_KEYS.forEach(function (k) { out[k] = evalProp(layer.properties[k], t); });
+  return out;
+}
+function isLayerActive(layer, t) {
+  return layer.visible && t >= layer.inTime && t <= layer.outTime;
+}
+
+/* ---- エフェクト定義（v1の7種） ---- */
+var ANIMATOR_PARAMS = [
+  { key: "direction", label: "方向", kind: "select", options: [
+    { value: "right", label: "右から" }, { value: "left", label: "左から" },
+    { value: "up", label: "上から" }, { value: "down", label: "下から" } ] },
+  { key: "staggerFrom", label: "ずらし順（開始側）", kind: "select", options: [
+    { value: "start", label: "先頭から" }, { value: "end", label: "末尾（逆側）から" },
+    { value: "center", label: "中央から" } ] },
+  { key: "unit", label: "単位", kind: "select", options: [
+    { value: "char", label: "1文字ずつ" }, { value: "word", label: "1単語ずつ" },
+    { value: "line", label: "1行ずつ" }, { value: "block", label: "丸ごと" } ] },
+  { key: "motion", label: "動き", kind: "select", options: [
+    { value: "slide", label: "スライドイン" }, { value: "rotate", label: "回転" },
+    { value: "pop", label: "ポップ（オーバーシュート）" }, { value: "fade", label: "フェード" },
+    { value: "blur", label: "ブラーイン" } ] },
+  { key: "easing", label: "イージング", kind: "select", options: [
+    { value: "easeOut", label: "イーズアウト" }, { value: "easeInOut", label: "イーズインアウト（ベジェ）" },
+    { value: "overshoot", label: "オーバーシュート" }, { value: "easeIn", label: "イーズイン" },
+    { value: "linear", label: "リニア" } ] },
+  { key: "stagger", label: "ずらし間隔（秒/単位）", kind: "number", min: 0, max: 1, step: 0.01 },
+  { key: "duration", label: "1単位の時間（秒）", kind: "number", min: 0.05, max: 3, step: 0.05 },
+  { key: "distance", label: "移動距離 px", kind: "number", min: 0, max: 400, step: 5 }
+];
+
+var EFFECT_DEFS = [
+  { type: "text_animator", label: "テキストアニメーター",
+    description: "方向×ずらし順×単位×動きの組み合わせで、テキストをずらして出現させる標準プリセット",
+    params: ANIMATOR_PARAMS,
+    defaults: { direction: "right", staggerFrom: "start", unit: "char", motion: "slide",
+      easing: "easeOut", stagger: 0.06, duration: 0.5, distance: 100 } },
+  { type: "zoom_punch", label: "ズームパンチ",
+    description: "レイヤー開始直後にスケールが跳ねて戻る",
+    params: [
+      { key: "strength", label: "強さ %", kind: "number", min: 100, max: 200, step: 1 },
+      { key: "duration", label: "時間（秒）", kind: "number", min: 0.05, max: 2, step: 0.05 } ],
+    defaults: { strength: 125, duration: 0.35 } },
+  { type: "shake", label: "画面シェイク",
+    description: "開始オフセット時点から短時間、画面を揺らす",
+    params: [
+      { key: "amount", label: "揺れ幅 px", kind: "number", min: 0, max: 40, step: 1 },
+      { key: "duration", label: "時間（秒）", kind: "number", min: 0.05, max: 3, step: 0.05 },
+      { key: "startOffset", label: "開始オフセット（秒）", kind: "number", min: 0, max: 60, step: 0.1 } ],
+    defaults: { amount: 8, duration: 0.4, startOffset: 0 } },
+  { type: "flash", label: "フラッシュ",
+    description: "レイヤー開始直後に白フラッシュを重ねる",
+    params: [
+      { key: "intensity", label: "強さ %", kind: "number", min: 0, max: 100, step: 1 },
+      { key: "duration", label: "時間（秒）", kind: "number", min: 0.05, max: 2, step: 0.05 } ],
+    defaults: { intensity: 70, duration: 0.25 } },
+  { type: "text_pop", label: "テキストポップ",
+    description: "出現時にスケールがオーバーシュートして収まる",
+    params: [
+      { key: "strength", label: "行き過ぎ %", kind: "number", min: 100, max: 180, step: 1 },
+      { key: "duration", label: "時間（秒）", kind: "number", min: 0.05, max: 2, step: 0.05 } ],
+    defaults: { strength: 130, duration: 0.45 } },
+  { type: "telop", label: "テロップ",
+    description: "テキストの背後に帯（バナー）を敷く定型",
+    params: [
+      { key: "bandColor", label: "帯の色", kind: "color" },
+      { key: "textColor", label: "文字色", kind: "color" } ],
+    defaults: { bandColor: "#1d4ed8", textColor: "#ffffff" } },
+  { type: "motion_blur", label: "モーションブラー",
+    description: "プロパティが変化している間、動きの量に応じてぼかす",
+    params: [ { key: "strength", label: "強さ", kind: "number", min: 0, max: 20, step: 1 } ],
+    defaults: { strength: 6 } }
+];
+
+function effectDef(type) {
+  for (var i = 0; i < EFFECT_DEFS.length; i++) if (EFFECT_DEFS[i].type === type) return EFFECT_DEFS[i];
+  return null;
+}
+function findEffect(layer, type) {
+  for (var i = 0; i < layer.effects.length; i++) {
+    var e = layer.effects[i];
+    if (e.type === type && e.enabled) return e;
+  }
+  return null;
+}
+
+function splitUnits(text, unit) {
+  if (unit === "block") return [text];
+  if (unit === "line") return text.split("\n");
+  if (unit === "word") {
+    var parts = text.split(/(\s+)/).filter(function (s) { return s.length > 0; });
+    return parts.length > 0 ? parts : [text];
+  }
+  return Array.from(text);
+}
+function unitOrder(index, count, staggerFrom) {
+  if (staggerFrom === "end") return count - 1 - index;
+  if (staggerFrom === "center") return Math.abs(index - (count - 1) / 2);
+  return index;
+}
+function animatorUnitStyle(params, layerIn, order, t) {
+  var stagger = Number(params.stagger != null ? params.stagger : 0.06);
+  var duration = Math.max(0.05, Number(params.duration != null ? params.duration : 0.5));
+  var distance = Number(params.distance != null ? params.distance : 100);
+  var direction = String(params.direction || "right");
+  var motion = String(params.motion || "slide");
+  var easing = String(params.easing || "easeOut");
+  var start = layerIn + order * stagger;
+  var raw = (t - start) / duration;
+  var p = applyEasing(easing, raw);
+  var remain = 1 - Math.min(1, Math.max(0, raw));
+  var dx = 0, dy = 0;
+  if (direction === "right") dx = distance * remain;
+  if (direction === "left") dx = -distance * remain;
+  if (direction === "up") dy = -distance * remain;
+  if (direction === "down") dy = distance * remain;
+  var fadeFast = Math.min(1, Math.max(0, raw * 1.6));
+  switch (motion) {
+    case "rotate":
+      return { transform: "translate(" + dx + "px," + dy + "px) rotate(" + (remain * -100) + "deg) scale(" + (0.6 + 0.4 * p) + ")",
+        opacity: fadeFast, filter: "" };
+    case "pop":
+      return { transform: "translate(" + dx * 0.3 + "px," + dy * 0.3 + "px) scale(" + Math.max(0.01, p) + ")",
+        opacity: Math.min(1, Math.max(0, raw * 2)), filter: "" };
+    case "fade":
+      return { transform: "none", opacity: Math.min(1, Math.max(0, p)), filter: "" };
+    case "blur":
+      return { transform: "translate(" + dx * 0.5 + "px," + dy * 0.5 + "px)",
+        opacity: fadeFast, filter: "blur(" + (remain * 10) + "px)" };
+    default:
+      return { transform: "translate(" + dx + "px," + dy + "px)",
+        opacity: Math.min(1, Math.max(0, raw * 1.8)), filter: "" };
+  }
+}
+
+var uidCounter = 0;
+function uid(prefix) {
+  uidCounter += 1;
+  return prefix + "-" + Date.now().toString(36) + "-" + uidCounter;
+}
+
+function createBlankProject() {
+  return {
+    name: "無題のプロジェクト",
+    mode: "preview",
+    composition: { width: 1080, height: 1920, fps: 30, duration: 10 },
+    slots: { top: { fill: "black" }, bottom: { fill: "black" } },
+    assets: [],
+    layers: []
+  };
+}
+
+var LAYER_DEFAULTS = {
+  video: { name: "映像レイヤー", slot: "center" },
+  text: { name: "テキストレイヤー", slot: "top" },
+  image: { name: "画像レイヤー", slot: "bottom" },
+  audio: { name: "音声レイヤー", slot: "none" },
+  solid: { name: "平面レイヤー", slot: "overlay" }
+};
+function createLayer(type, duration) {
+  var d = LAYER_DEFAULTS[type];
+  return {
+    id: uid("layer"),
+    name: d.name,
+    type: type,
+    slot: d.slot,
+    assetId: null,
+    inTime: 0,
+    outTime: duration,
+    visible: true,
+    text: type === "text" ? "テキスト" : "",
+    style: { fontSize: 64, color: "#ffffff", fontWeight: 800, align: "center", band: "" },
+    properties: {
+      x: { value: 0, keyframes: [] },
+      y: { value: 0, keyframes: [] },
+      scale: { value: 100, keyframes: [] },
+      rotation: { value: 0, keyframes: [] },
+      opacity: { value: 100, keyframes: [] }
+    },
+    effects: []
+  };
+}
+
+function formatTime(t) {
+  var clamped = Math.max(0, t);
+  var m = Math.floor(clamped / 60);
+  var s = clamped - m * 60;
+  return String(m).padStart(2, "0") + ":" + s.toFixed(2).padStart(5, "0");
+}
+function escapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+</script>
+<script>
+"use strict";
+/* ============================================================
+   アプリ本体：状態管理・履歴・描画・再生・直接操作
+   ============================================================ */
+var LS_KEY = "editdesk-public-project-v1";
+var SLOT_LABELS = {
+  top: "上（見出し）", center: "中央（ゲーム画面）", bottom: "下（解説）",
+  overlay: "全面オーバーレイ", none: "画面外（音声など）"
+};
+var KIND_LABELS = { video: "動画", image: "画像", bgm: "BGM", se: "効果音" };
+var TYPE_COLORS = { video: "#4a7d5a", text: "#7a5fa0", image: "#4a6d8d", audio: "#8d7a3a", solid: "#6b6b6b" };
+var TYPE_LABELS = { video: "映像", text: "テキスト", image: "画像", audio: "音声", solid: "平面" };
+
+var project = loadInitialProject();
+var selectedId = null;
+var selectedKf = null;      // { layerId, prop, time }
+var time = 0;
+var playing = false;
+var loopPlay = false;
+var rightTab = "props";
+var dirty = false;
+var confirmNew = false;
+var lastSavedAt = null;
+var zoomLevel = 1;
+var viewStart = 0;
+
+/* Undo / Redo */
+var histUndo = [];
+var histRedo = [];
+var lastHistPush = 0;
+var histLock = false;
+
+var mediaFiles = {};   // assetId -> { url, mediaKind }
+var layerEls = {};     // layerId -> { root, inner, mediaEl, flashEl, units }
+var audioEls = {};     // layerId -> <audio>
+var bgVideoEls = { top: null, bottom: null };
+var relinkTargetId = null;
+var inlineEditing = false;
+
+function loadInitialProject() {
+  try {
+    var raw = localStorage.getItem(LS_KEY);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.composition && Array.isArray(parsed.layers) && Array.isArray(parsed.assets)) {
+        return normalizeProject(parsed);
+      }
+    }
+  } catch (e) { /* 保存が使えない環境では空白から開始 */ }
+  return createBlankProject();
+}
+function normalizeProject(p) {
+  var blank = createBlankProject();
+  p.name = typeof p.name === "string" ? p.name : blank.name;
+  p.mode = "preview";
+  p.composition = Object.assign({}, blank.composition, p.composition || {});
+  p.slots = {
+    top: { fill: p.slots && p.slots.top && p.slots.top.fill === "blur" ? "blur" : "black" },
+    bottom: { fill: p.slots && p.slots.bottom && p.slots.bottom.fill === "blur" ? "blur" : "black" }
+  };
+  p.assets = (p.assets || []).filter(function (a) { return a && a.id && a.name; });
+  p.layers = (p.layers || []).filter(function (l) { return l && l.id && l.properties; });
+  return p;
+}
+
+var saveTimer = null;
+function scheduleAutosave() {
+  dirty = true;
+  renderSaveStatus();
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(function () {
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(project));
+      dirty = false;
+      lastSavedAt = new Date();
+    } catch (e) { /* 保存できない環境では画面上の作業のみ */ }
+    renderSaveStatus();
+  }, 500);
+}
+function renderSaveStatus() {
+  var el = document.getElementById("saveStatus");
+  if (dirty) el.innerHTML = '<span style="color:var(--keyframe)">未保存の変更あり</span>';
+  else if (lastSavedAt) el.textContent = "自動保存済み（このブラウザ内） " + lastSavedAt.toLocaleTimeString("ja-JP");
+  else el.textContent = "";
+}
+function showError(msg) {
+  var bar = document.getElementById("errorBar");
+  if (!msg) { bar.hidden = true; bar.textContent = ""; return; }
+  bar.hidden = false;
+  bar.textContent = msg;
+}
+
+/* ---- 履歴 ---- */
+function pushHistorySnapshot(json) {
+  histUndo.push(json);
+  if (histUndo.length > 100) histUndo.shift();
+  histRedo = [];
+  lastHistPush = Date.now();
+}
+function pushHistoryNow() { pushHistorySnapshot(JSON.stringify(project)); }
+function beginDragHistory() { pushHistoryNow(); histLock = true; }
+function endDragHistory() { histLock = false; lastHistPush = Date.now(); renderHeader(); }
+function undo() {
+  if (histUndo.length === 0) return;
+  playing = false;
+  histRedo.push(JSON.stringify(project));
+  project = normalizeProject(JSON.parse(histUndo.pop()));
+  afterHistoryJump();
+}
+function redo() {
+  if (histRedo.length === 0) return;
+  playing = false;
+  histUndo.push(JSON.stringify(project));
+  project = normalizeProject(JSON.parse(histRedo.pop()));
+  afterHistoryJump();
+}
+function afterHistoryJump() {
+  if (selectedId && !project.layers.some(function (l) { return l.id === selectedId; })) selectedId = null;
+  selectedKf = null;
+  time = Math.min(time, project.composition.duration);
+  lastSignature = stateSignature(project);
+  clampView();
+  scheduleAutosave();
+  renderAll();
+}
+
+/* 構造シグネチャ：レイヤー数・素材数・エフェクト数・キーフレーム数・コンポ設定。
+   これが変わる操作は間隔が短くても必ず個別に履歴へ残す（入力の連続は時間でまとめる） */
+var lastSignature = "";
+function stateSignature(p) {
+  var fx = 0, kf = 0;
+  p.layers.forEach(function (l) {
+    fx += l.effects.length;
+    PROP_KEYS.forEach(function (k) { kf += l.properties[k].keyframes.length; });
+  });
+  return [p.layers.length, p.assets.length, fx, kf,
+    p.composition.width, p.composition.height, p.composition.fps, p.composition.duration].join("|");
+}
+
+/* 状態更新：fn で project を書き換え、必要なパネルを再描画する */
+function update(fn, opts) {
+  opts = opts || {};
+  var prev = JSON.stringify(project);
+  fn(project);
+  var sig = stateSignature(project);
+  if (!histLock && (sig !== lastSignature || Date.now() - lastHistPush > 700)) pushHistorySnapshot(prev);
+  lastSignature = sig;
+  scheduleAutosave();
+  if (opts.right !== false) renderRight();
+  if (opts.assets !== false) renderAssets();
+  if (opts.timeline !== false) renderTimeline();
+  if (opts.comp !== false) renderComposition();
+  renderHeader();
+}
+function layerById(id) {
+  for (var i = 0; i < project.layers.length; i++) if (project.layers[i].id === id) return project.layers[i];
+  return null;
+}
+function patchLayer(id, fn, opts) {
+  update(function (p) {
+    p.layers = p.layers.map(function (l) { return l.id === id ? fn(l) : l; });
+  }, opts);
+}
+function patchEffect(layerId, effectId, fn, opts) {
+  patchLayer(layerId, function (l) {
+    var copy = Object.assign({}, l);
+    copy.effects = l.effects.map(function (e) { return e.id === effectId ? fn(e) : e; });
+    return copy;
+  }, opts);
+}
+function selectedLayer() { return selectedId ? layerById(selectedId) : null; }
+function assetById(id) {
+  for (var i = 0; i < project.assets.length; i++) if (project.assets[i].id === id) return project.assets[i];
+  return null;
+}
+function cloneLayer(l) { return JSON.parse(JSON.stringify(l)); }
+
+/* ---- タイムライン表示ウィンドウ（ズーム） ---- */
+function viewDur() { return project.composition.duration / zoomLevel; }
+function clampView() {
+  var max = project.composition.duration - viewDur();
+  if (viewStart < 0) viewStart = 0;
+  if (viewStart > Math.max(0, max)) viewStart = Math.max(0, max);
+}
+function tToPct(t) { return ((t - viewStart) / viewDur()) * 100; }
+function pctToT(pct) { return viewStart + (pct / 100) * viewDur(); }
+
+/* ================= ヘッダー ================= */
+function renderHeader() {
+  var nameInput = document.getElementById("projectName");
+  if (document.activeElement !== nameInput) nameInput.value = project.name;
+  document.getElementById("compName").textContent = project.name;
+  document.getElementById("tlName").textContent = project.name;
+  document.getElementById("compSize").textContent = project.composition.width + " × " + project.composition.height;
+  document.getElementById("compFps").textContent = project.composition.fps + " fps";
+  document.getElementById("compDur").textContent = formatTime(project.composition.duration);
+  var actions = document.getElementById("topActions");
+  var html = "";
+  if (histUndo.length > 0) html += '<button type="button" class="tool-btn" id="undoBtn" aria-label="元に戻す（Ctrl+Z）">↩ 元に戻す</button>';
+  if (histRedo.length > 0) html += '<button type="button" class="tool-btn" id="redoBtn" aria-label="やり直し（Ctrl+Shift+Z）">↪ やり直し</button>';
+  if (confirmNew) {
+    html += '<span class="small" style="color:var(--keyframe)">現在の内容を消して、空白から作り直しますか？</span>' +
+      '<button type="button" class="tool-btn accent" id="confirmNewYes">はい、空白で新規作成</button>' +
+      '<button type="button" class="tool-btn" id="confirmNewNo">キャンセル</button>';
+  } else {
+    html += '<button type="button" class="tool-btn" id="newBtn">新規プロジェクト（空白）</button>' +
+      '<button type="button" class="tool-btn" id="openBtn">ファイルを開く</button>' +
+      '<button type="button" class="tool-btn accent" id="downloadBtn">JSONを保存</button>';
+  }
+  actions.innerHTML = html;
+  var ub = document.getElementById("undoBtn");
+  if (ub) ub.addEventListener("click", undo);
+  var rb = document.getElementById("redoBtn");
+  if (rb) rb.addEventListener("click", redo);
+  var nb = document.getElementById("newBtn");
+  if (nb) nb.addEventListener("click", function () { confirmNew = true; renderHeader(); });
+  var cy = document.getElementById("confirmNewYes");
+  if (cy) cy.addEventListener("click", startBlankProject);
+  var cn = document.getElementById("confirmNewNo");
+  if (cn) cn.addEventListener("click", function () { confirmNew = false; renderHeader(); });
+  var ob = document.getElementById("openBtn");
+  if (ob) ob.addEventListener("click", function () { document.getElementById("openJsonInput").click(); });
+  var db = document.getElementById("downloadBtn");
+  if (db) db.addEventListener("click", downloadProject);
+}
+function resetHistory() { histUndo = []; histRedo = []; lastHistPush = 0; histLock = false; }
+function startBlankProject() {
+  project = createBlankProject();
+  mediaFiles = {};
+  selectedId = null; selectedKf = null;
+  time = 0; playing = false; confirmNew = false;
+  zoomLevel = 1; viewStart = 0;
+  resetHistory();
+  lastSignature = stateSignature(project);
+  scheduleAutosave();
+  renderAll();
+}
+function downloadProject() {
+  var name = (project.name || "project").replace(/[\\/:*?"<>|]/g, "_");
+  var blob = new Blob([JSON.stringify(project, null, 2)], { type: "application/json" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = name + ".json";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+}
+function openProjectFile(file) {
+  var reader = new FileReader();
+  reader.onload = function () {
+    try {
+      var parsed = JSON.parse(String(reader.result));
+      if (!parsed || !parsed.composition || !Array.isArray(parsed.layers)) throw new Error("形式が違います");
+      project = normalizeProject(parsed);
+      mediaFiles = {};
+      selectedId = project.layers.length ? project.layers[project.layers.length - 1].id : null;
+      selectedKf = null;
+      time = 0; playing = false;
+      zoomLevel = 1; viewStart = 0;
+      resetHistory();
+      lastSignature = stateSignature(project);
+      showError("");
+      scheduleAutosave();
+      renderAll();
+    } catch (e) {
+      showError("プロジェクトファイルを開けませんでした：" + e.message);
+    }
+  };
+  reader.readAsText(file);
+}
+
+/* ================= 素材パネル ================= */
+function renderAssets() {
+  var area = document.getElementById("assetArea");
+  var usedIds = {};
+  project.layers.forEach(function (l) { if (l.assetId) usedIds[l.assetId] = true; });
+  if (project.assets.length === 0) {
+    area.innerHTML = '<p class="small dim" style="padding:10px;">素材はまだありません。下の「ファイルを選んで追加」から、自分のPCの動画・画像・音声を取り込めます。</p>';
+  } else {
+    var html = '<ul class="asset-list">';
+    project.assets.forEach(function (a) {
+      var hasFile = !!mediaFiles[a.id];
+      html += '<li class="asset-row">' +
+        '<span class="kind-badge">' + escapeHtml(KIND_LABELS[a.kind] || a.kind) + "</span>" +
+        '<span class="asset-name" title="' + escapeHtml(a.name) + '">' + escapeHtml(a.name) + "</span>" +
+        (a.duration != null ? '<span class="dim">' + a.duration + "s</span>" : "") +
+        '<span class="' + (usedIds[a.id] ? "file-ok" : "dim") + '">' + (usedIds[a.id] ? "使用中" : "未使用") + "</span>" +
+        '<span class="' + (hasFile ? "file-ok" : "file-ng") + '">' + (hasFile ? "ファイル選択済み" : "要再選択") + "</span>" +
+        '<button type="button" class="tool-btn" data-relink="' + a.id + '">再選択</button>' +
+        '<button type="button" class="tool-btn" data-delasset="' + a.id + '" aria-label="素材「' + escapeHtml(a.name) + '」を削除">✕</button>' +
+        "</li>";
+    });
+    html += "</ul>";
+    area.innerHTML = html;
+    area.querySelectorAll("[data-relink]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        relinkTargetId = btn.getAttribute("data-relink");
+        document.getElementById("relinkFileInput").click();
+      });
+    });
+    area.querySelectorAll("[data-delasset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-delasset");
+        delete mediaFiles[id];
+        update(function (p) {
+          p.assets = p.assets.filter(function (a) { return a.id !== id; });
+          p.layers = p.layers.map(function (l) { return l.assetId === id ? Object.assign({}, l, { assetId: null }) : l; });
+        });
+      });
+    });
+  }
+  document.getElementById("layerCount").textContent =
+    "レイヤー " + project.layers.length + " 件 / 尺 " + project.composition.duration + " 秒";
+}
+
+function mediaKindOf(file) {
+  if (file.type.indexOf("video/") === 0) return "video";
+  if (file.type.indexOf("image/") === 0) return "image";
+  if (file.type.indexOf("audio/") === 0) return "audio";
+  var ext = (file.name.split(".").pop() || "").toLowerCase();
+  if (["mp4", "mov", "webm", "m4v"].indexOf(ext) >= 0) return "video";
+  if (["png", "jpg", "jpeg", "gif", "webp", "bmp"].indexOf(ext) >= 0) return "image";
+  if (["mp3", "wav", "m4a", "ogg", "aac"].indexOf(ext) >= 0) return "audio";
+  return null;
+}
+function probeDuration(url, mediaKind, cb) {
+  if (mediaKind === "image") { cb(null); return; }
+  var el = document.createElement(mediaKind === "video" ? "video" : "audio");
+  el.preload = "metadata";
+  el.onloadedmetadata = function () { cb(isFinite(el.duration) ? Math.round(el.duration * 100) / 100 : null); };
+  el.onerror = function () { cb(null); };
+  el.src = url;
+}
+function addAssetFiles(fileList) {
+  var files = Array.prototype.slice.call(fileList || []);
+  if (files.length === 0) return;
+  var pending = files.length;
+  var added = [];
+  files.forEach(function (file) {
+    var mk = mediaKindOf(file);
+    if (!mk) { pending -= 1; if (pending === 0) finishAddAssets(added); return; }
+    var url = URL.createObjectURL(file);
+    probeDuration(url, mk, function (dur) {
+      var kind = mk === "video" ? "video" : mk === "image" ? "image" : "bgm";
+      var asset = { id: uid("asset"), name: file.name, kind: kind, duration: dur };
+      mediaFiles[asset.id] = { url: url, mediaKind: mk };
+      added.push(asset);
+      pending -= 1;
+      if (pending === 0) finishAddAssets(added);
+    });
+  });
+}
+function finishAddAssets(added) {
+  if (added.length === 0) { showError("対応していないファイル形式でした（動画・画像・音声のみ）"); return; }
+  showError("");
+  update(function (p) { p.assets = p.assets.concat(added); });
+}
+function relinkAssetFile(file) {
+  var asset = assetById(relinkTargetId);
+  relinkTargetId = null;
+  if (!asset || !file) return;
+  var mk = mediaKindOf(file);
+  if (!mk) { showError("対応していないファイル形式でした（動画・画像・音声のみ）"); return; }
+  var url = URL.createObjectURL(file);
+  mediaFiles[asset.id] = { url: url, mediaKind: mk };
+  probeDuration(url, mk, function (dur) {
+    update(function (p) {
+      p.assets = p.assets.map(function (a) {
+        if (a.id !== asset.id) return a;
+        var kind = a.kind;
+        if (mk === "video") kind = "video";
+        else if (mk === "image") kind = "image";
+        else if (kind !== "bgm" && kind !== "se") kind = "bgm";
+        return Object.assign({}, a, { name: file.name, kind: kind, duration: dur != null ? dur : a.duration });
+      });
+    });
+  });
+}
+</script>
+<script>
+"use strict";
+/* ============================================================
+   コンポジション描画・プレビュー更新・直接操作
+   ============================================================ */
+function effectTransform(layer, t) {
+  var extraScale = 1, shakeX = 0, shakeY = 0;
+  var zoom = findEffect(layer, "zoom_punch");
+  if (zoom) {
+    var zdur = Math.max(0.05, Number(zoom.params.duration != null ? zoom.params.duration : 0.35));
+    var zlocal = t - layer.inTime;
+    if (zlocal >= 0 && zlocal < zdur) {
+      var strength = Number(zoom.params.strength != null ? zoom.params.strength : 125) / 100;
+      extraScale *= 1 + (strength - 1) * Math.sin(Math.PI * (zlocal / zdur));
+    }
+  }
+  var pop = findEffect(layer, "text_pop");
+  if (pop) {
+    var pdur = Math.max(0.05, Number(pop.params.duration != null ? pop.params.duration : 0.45));
+    var plocal = t - layer.inTime;
+    if (plocal >= 0 && plocal < pdur) {
+      var peak = Number(pop.params.strength != null ? pop.params.strength : 130) / 100;
+      var eased = applyEasing("overshoot", plocal / pdur);
+      extraScale *= Math.min(peak, Math.max(0.05, eased));
+    }
+  }
+  var shake = findEffect(layer, "shake");
+  if (shake) {
+    var amount = Number(shake.params.amount != null ? shake.params.amount : 8);
+    var sdur = Math.max(0.05, Number(shake.params.duration != null ? shake.params.duration : 0.4));
+    var start = layer.inTime + Number(shake.params.startOffset != null ? shake.params.startOffset : 0);
+    var slocal = t - start;
+    if (slocal >= 0 && slocal < sdur) {
+      var decay = 1 - slocal / sdur;
+      shakeX = Math.sin(t * 91) * amount * decay;
+      shakeY = Math.cos(t * 113) * amount * 0.7 * decay;
+    }
+  }
+  return { extraScale: extraScale, shakeX: shakeX, shakeY: shakeY };
+}
+function motionBlurPx(layer, t) {
+  var mb = findEffect(layer, "motion_blur");
+  if (!mb) return 0;
+  var strength = Number(mb.params.strength != null ? mb.params.strength : 6);
+  var dt = 1 / 30;
+  var dv = Math.abs(evalProp(layer.properties.scale, t + dt) - evalProp(layer.properties.scale, t)) +
+    Math.abs(evalProp(layer.properties.x, t + dt) - evalProp(layer.properties.x, t)) * 0.2 +
+    Math.abs(evalProp(layer.properties.y, t + dt) - evalProp(layer.properties.y, t)) * 0.2;
+  return Math.min(strength, dv * strength * 0.15);
+}
+function flashOpacityAt(layer, t) {
+  var flash = findEffect(layer, "flash");
+  if (!flash) return 0;
+  var dur = Math.max(0.05, Number(flash.params.duration != null ? flash.params.duration : 0.25));
+  var local = t - layer.inTime;
+  if (local >= 0 && local < dur) {
+    return (Number(flash.params.intensity != null ? flash.params.intensity : 70) / 100) * (1 - local / dur);
+  }
+  return 0;
+}
+
+function buildTextInner(layer, s) {
+  var animator = findEffect(layer, "text_animator");
+  var telop = findEffect(layer, "telop");
+  var bandColor = telop ? String(telop.params.bandColor || "") : (layer.style.band || "");
+  var color = telop ? String(telop.params.textColor || layer.style.color) : layer.style.color;
+  var base = document.createElement("div");
+  base.style.fontSize = (layer.style.fontSize * s) + "px";
+  base.style.fontWeight = layer.style.fontWeight;
+  base.style.color = color;
+  base.style.textAlign = layer.style.align;
+  base.style.lineHeight = "1.25";
+  base.style.whiteSpace = "pre-wrap";
+  base.style.fontFamily = "'Hiragino Maru Gothic ProN','Hiragino Kaku Gothic ProN','Yu Gothic UI',sans-serif";
+  if (!bandColor) base.style.textShadow = "0 2px 0 rgba(0,0,0,.9), 0 0 14px rgba(0,0,0,.55)";
+  var units = [];
+  if (animator) {
+    var unit = String(animator.params.unit || "char");
+    var staggerFrom = String(animator.params.staggerFrom || "start");
+    if (unit === "line" || unit === "block") {
+      var parts = splitUnits(layer.text, unit);
+      parts.forEach(function (u, i) {
+        var d = document.createElement("div");
+        d.textContent = u === "" ? "　" : u;
+        base.appendChild(d);
+        units.push({ el: d, order: unitOrder(i, parts.length, staggerFrom) });
+      });
+    } else {
+      var lines = layer.text.split("\n");
+      var total = 0;
+      var lineUnits = lines.map(function (line) { var us = splitUnits(line, unit); total += us.length; return us; });
+      var before = 0;
+      lines.forEach(function (line, li) {
+        var lineDiv = document.createElement("div");
+        lineUnits[li].forEach(function (u, i) {
+          var sp = document.createElement("span");
+          sp.style.display = "inline-block";
+          if (u.trim() === "") sp.style.whiteSpace = "pre";
+          sp.textContent = u;
+          lineDiv.appendChild(sp);
+          units.push({ el: sp, order: unitOrder(before + i, total, staggerFrom) });
+        });
+        before += lineUnits[li].length;
+        base.appendChild(lineDiv);
+      });
+    }
+  } else {
+    base.textContent = layer.text;
+  }
+  if (bandColor) {
+    var wrap = document.createElement("div");
+    wrap.style.background = bandColor;
+    wrap.style.borderRadius = (10 * s + 4) + "px";
+    wrap.style.padding = (10 * s + 2) + "px " + (22 * s + 6) + "px";
+    wrap.style.display = "inline-block";
+    wrap.style.maxWidth = "94%";
+    wrap.appendChild(base);
+    return { node: wrap, units: units };
+  }
+  return { node: base, units: units };
+}
+
+function buildLayerEl(layer, s) {
+  var root = document.createElement("div");
+  root.className = "layer-el";
+  root.setAttribute("data-layer-el", layer.id);
+  var rec = { root: root, inner: null, mediaEl: null, flashEl: null, units: [] };
+  var asset = layer.assetId ? assetById(layer.assetId) : null;
+  var mf = layer.assetId ? mediaFiles[layer.assetId] : null;
+  if (layer.type === "text") {
+    var built = buildTextInner(layer, s);
+    rec.inner = built.node;
+    rec.units = built.units;
+    root.appendChild(built.node);
+  } else if (layer.type === "video") {
+    if (mf && mf.mediaKind === "video") {
+      var v = document.createElement("video");
+      v.className = "media";
+      v.src = mf.url;
+      v.playsInline = true;
+      v.preload = "auto";
+      rec.mediaEl = v;
+      rec.inner = v;
+      root.appendChild(v);
+    } else {
+      var miss = document.createElement("div");
+      miss.className = "media-missing";
+      miss.innerHTML = "<span>映像レイヤー</span><span>" +
+        escapeHtml(asset ? "素材「" + asset.name + "」のファイルが未選択です（素材パネルで再選択）" : "素材が割り当てられていません") + "</span>";
+      rec.inner = miss;
+      root.appendChild(miss);
+    }
+  } else if (layer.type === "image") {
+    if (mf && mf.mediaKind === "image") {
+      var holder = document.createElement("div");
+      holder.style.width = "100%";
+      holder.style.display = "flex";
+      holder.style.justifyContent = "center";
+      var img = document.createElement("img");
+      img.className = "media";
+      img.src = mf.url;
+      img.alt = asset ? asset.name : "";
+      img.style.width = "100%";
+      img.style.height = "auto";
+      img.style.maxHeight = "100%";
+      img.style.objectFit = "contain";
+      holder.appendChild(img);
+      rec.mediaEl = img;
+      rec.inner = holder;
+      root.appendChild(holder);
+    } else {
+      var miss2 = document.createElement("div");
+      miss2.className = "media-missing";
+      miss2.innerHTML = "<span>画像レイヤー</span><span>" +
+        escapeHtml(asset ? "素材「" + asset.name + "」のファイルが未選択です（素材パネルで再選択）" : "素材が割り当てられていません") + "</span>";
+      rec.inner = miss2;
+      root.appendChild(miss2);
+    }
+  } else if (layer.type === "solid") {
+    var box = document.createElement("div");
+    box.style.width = "80%";
+    box.style.height = (120 * s + 30) + "px";
+    box.style.background = layer.style.color;
+    box.style.borderRadius = "6px";
+    rec.inner = box;
+    root.appendChild(box);
+  }
+  var fl = document.createElement("div");
+  fl.className = "flash-el";
+  rec.flashEl = fl;
+  root.appendChild(fl);
+  attachLayerDrag(root, layer.id);
+  if (layer.type === "text") {
+    root.addEventListener("dblclick", function (e) {
+      e.stopPropagation();
+      startInlineTextEdit(layer.id);
+    });
+  }
+  return rec;
+}
+
+/* レイヤーのドラッグ移動：位置プロパティに反映。
+   キーフレームがある場合は現在時刻のキーフレームを対象にする。
+   現在時刻に無い場合は、ドラッグ開始時に1つ作る（クリックだけでは作らない） */
+function dragTargetFor(prop, t, evalValue) {
+  var found = null;
+  prop.keyframes.forEach(function (k) { if (Math.abs(k.time - t) < 0.02) found = k; });
+  return {
+    prop: prop, t: t, evalValue: evalValue,
+    kf: found,
+    baseValue: found ? found.value : (prop.keyframes.length > 0 ? evalValue : prop.value),
+    ensured: !!found
+  };
+}
+function ensureDragTarget(dt) {
+  if (dt.ensured) return;
+  dt.ensured = true;
+  if (dt.prop.keyframes.length > 0 && !dt.kf) {
+    var nk = { time: Math.round(dt.t * 100) / 100, value: Math.round(dt.evalValue * 100) / 100, interpolation: "bezier" };
+    dt.prop.keyframes.push(nk);
+    dt.prop.keyframes.sort(function (a, b) { return a.time - b.time; });
+    dt.kf = nk;
+  }
+}
+function applyDragTarget(dt, delta) {
+  var v = Math.round((dt.baseValue + delta) * 100) / 100;
+  if (dt.kf) dt.kf.value = v;
+  else dt.prop.value = v;
+}
+function attachLayerDrag(root, layerId) {
+  root.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    if (inlineEditing) return;
+    if (e.target && e.target.tagName === "TEXTAREA") return;
+    var layer = layerById(layerId);
+    if (!layer) return;
+    if (selectedId !== layerId) selectLayer(layerId);
+    e.preventDefault();
+    var compEl = document.getElementById("comp");
+    var s = compEl.clientWidth / project.composition.width;
+    if (!(s > 0)) return;
+    var startX = e.clientX, startY = e.clientY;
+    var cur = evalLayerProps(layer, time);
+    var tx = dragTargetFor(layer.properties.x, time, cur.x);
+    var ty = dragTargetFor(layer.properties.y, time, cur.y);
+    var began = false;
+    function onMove(ev) {
+      var dx = (ev.clientX - startX) / s;
+      var dy = (ev.clientY - startY) / s;
+      if (!began && Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) < 3) return;
+      if (!began) {
+        began = true;
+        beginDragHistory();
+        ensureDragTarget(tx);
+        ensureDragTarget(ty);
+      }
+      applyDragTarget(tx, dx);
+      applyDragTarget(ty, dy);
+      updatePreview();
+    }
+    function onUp() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      if (began) {
+        endDragHistory();
+        scheduleAutosave();
+        renderRight();
+        renderTimeline();
+      }
+    }
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  });
+}
+
+/* テキストのダブルクリック編集 */
+function startInlineTextEdit(layerId) {
+  var layer = layerById(layerId);
+  var rec = layerEls[layerId];
+  if (!layer || !rec || inlineEditing) return;
+  inlineEditing = true;
+  var compEl = document.getElementById("comp");
+  var s = compEl.clientWidth / project.composition.width;
+  var ta = document.createElement("textarea");
+  ta.className = "inline-editor";
+  ta.value = layer.text;
+  ta.rows = Math.max(1, layer.text.split("\n").length);
+  ta.style.fontSize = Math.max(12, layer.style.fontSize * s) + "px";
+  ta.style.fontWeight = layer.style.fontWeight;
+  rec.root.appendChild(ta);
+  ta.focus();
+  ta.select();
+  var done = false;
+  function finish(commit) {
+    if (done) return;
+    done = true;
+    inlineEditing = false;
+    if (commit && ta.value !== layer.text) {
+      pushHistoryNow();
+      layer.text = ta.value;
+      scheduleAutosave();
+      renderComposition();
+      renderRight();
+    } else {
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+      updatePreview();
+    }
+  }
+  ta.addEventListener("blur", function () { finish(true); });
+  ta.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+    e.stopPropagation();
+  });
+  ta.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+}
+
+function centerVideoAsset() {
+  for (var i = 0; i < project.layers.length; i++) {
+    var l = project.layers[i];
+    if (l.slot === "center" && l.type === "video" && l.assetId && mediaFiles[l.assetId] && mediaFiles[l.assetId].mediaKind === "video") {
+      return mediaFiles[l.assetId];
+    }
+  }
+  return null;
+}
+
+function renderComposition() {
+  var compEl = document.getElementById("comp");
+  var W = project.composition.width, H = project.composition.height;
+  compEl.style.aspectRatio = W + " / " + H;
+  compEl.style.setProperty("--comp-ar", String(W / H));
+  /* 中央16:9エリアと上下スロットの割り振り */
+  var centerFrac = Math.min(1, (W * 9 / 16) / H);
+  var topFrac = (1 - centerFrac) / 2;
+  var slotTop = document.getElementById("slotTop");
+  var slotCenter = document.getElementById("slotCenter");
+  var slotBottom = document.getElementById("slotBottom");
+  slotTop.style.height = (topFrac * 100) + "%";
+  slotCenter.style.top = (topFrac * 100) + "%";
+  slotCenter.style.height = (centerFrac * 100) + "%";
+  slotBottom.style.height = (topFrac * 100) + "%";
+
+  var s = compEl.clientWidth / W;
+  if (!(s > 0)) s = 360 / 1080;
+  layerEls = {};
+  bgVideoEls = { top: null, bottom: null };
+  ["Top", "Center", "Bottom"].forEach(function (cap) {
+    document.querySelector("#slot" + cap + " .slot-layers").innerHTML = "";
+  });
+  document.getElementById("overlayLayers").innerHTML = "";
+  var cv = centerVideoAsset();
+  ["top", "bottom"].forEach(function (slot) {
+    var bg = document.querySelector("#slot" + slot.charAt(0).toUpperCase() + slot.slice(1) + " .slot-bg");
+    bg.innerHTML = "";
+    bg.classList.remove("blur-fallback");
+    if (project.slots[slot].fill === "blur") {
+      if (cv) {
+        var bv = document.createElement("video");
+        bv.src = cv.url;
+        bv.muted = true;
+        bv.playsInline = true;
+        bv.preload = "auto";
+        bg.appendChild(bv);
+        bgVideoEls[slot] = bv;
+      } else {
+        bg.classList.add("blur-fallback");
+      }
+    }
+  });
+  project.layers.forEach(function (layer) {
+    if (layer.type === "audio" || layer.slot === "none") return;
+    var rec = buildLayerEl(layer, s);
+    layerEls[layer.id] = rec;
+    var parent;
+    if (layer.slot === "overlay") parent = document.getElementById("overlayLayers");
+    else parent = document.querySelector("#slot" + layer.slot.charAt(0).toUpperCase() + layer.slot.slice(1) + " .slot-layers");
+    if (parent) parent.appendChild(rec.root);
+  });
+  renderAudioBin();
+  updatePreview();
+}
+
+function renderAudioBin() {
+  var bin = document.getElementById("audioBin");
+  bin.innerHTML = "";
+  audioEls = {};
+  project.layers.forEach(function (layer) {
+    if (layer.type !== "audio" || !layer.assetId) return;
+    var mf = mediaFiles[layer.assetId];
+    if (!mf || mf.mediaKind !== "audio") return;
+    var a = document.createElement("audio");
+    a.src = mf.url;
+    a.preload = "auto";
+    bin.appendChild(a);
+    audioEls[layer.id] = a;
+  });
+}
+
+function syncMediaEl(el, localT, shouldPlay) {
+  if (!el || !el.duration) {
+    if (el && shouldPlay && el.paused) { var pr = el.play(); if (pr && pr.catch) pr.catch(function () {}); }
+    return;
+  }
+  var target = Math.min(Math.max(localT, 0), Math.max(0, el.duration - 0.05));
+  if (shouldPlay) {
+    if (Math.abs(el.currentTime - target) > 0.35) { try { el.currentTime = target; } catch (e) {} }
+    if (el.paused) { var p2 = el.play(); if (p2 && p2.catch) p2.catch(function () {}); }
+  } else {
+    if (!el.paused) el.pause();
+    if (Math.abs(el.currentTime - target) > 0.05) { try { el.currentTime = target; } catch (e) {} }
+  }
+}
+
+function updatePreview() {
+  var compEl = document.getElementById("comp");
+  var s = compEl.clientWidth / project.composition.width;
+  if (!(s > 0)) s = 360 / 1080;
+  ["top", "bottom"].forEach(function (slot) {
+    var bg = document.querySelector("#slot" + slot.charAt(0).toUpperCase() + slot.slice(1) + " .slot-bg");
+    var hasContent = project.layers.some(function (l) {
+      return l.slot === slot && l.type !== "audio" && isLayerActive(l, time);
+    });
+    var showBg = project.slots[slot].fill === "blur" && !hasContent;
+    bg.style.display = showBg ? "" : "none";
+    if (bgVideoEls[slot]) {
+      var centerLayer = null;
+      project.layers.forEach(function (l) {
+        if (l.slot === "center" && l.type === "video" && l.assetId && mediaFiles[l.assetId]) centerLayer = l;
+      });
+      if (centerLayer && showBg) syncMediaEl(bgVideoEls[slot], time - centerLayer.inTime, playing && isLayerActive(centerLayer, time));
+      else if (!bgVideoEls[slot].paused) bgVideoEls[slot].pause();
+    }
+  });
+  project.layers.forEach(function (layer) {
+    var rec = layerEls[layer.id];
+    var active = isLayerActive(layer, time);
+    if (rec) {
+      rec.root.style.display = active ? "" : "none";
+      if (active) {
+        var v = evalLayerProps(layer, time);
+        var fx = effectTransform(layer, time);
+        rec.root.style.transform =
+          "translate(" + ((v.x + fx.shakeX) * s) + "px," + ((v.y + fx.shakeY) * s) + "px) rotate(" + v.rotation + "deg) scale(" + ((v.scale / 100) * fx.extraScale) + ")";
+        rec.root.style.opacity = String(Math.max(0, Math.min(1, v.opacity / 100)));
+        var blur = motionBlurPx(layer, time);
+        if (rec.inner) rec.inner.style.filter = blur > 0.3 ? "blur(" + blur + "px)" : "";
+        if (rec.flashEl) rec.flashEl.style.opacity = String(flashOpacityAt(layer, time));
+        var animator = findEffect(layer, "text_animator");
+        if (animator && rec.units.length > 0) {
+          rec.units.forEach(function (u) {
+            var st = animatorUnitStyle(animator.params, layer.inTime, u.order, time);
+            u.el.style.transform = st.transform;
+            u.el.style.opacity = String(st.opacity);
+            u.el.style.filter = st.filter || "";
+          });
+        }
+        if (rec.mediaEl && rec.mediaEl.tagName === "VIDEO") {
+          syncMediaEl(rec.mediaEl, time - layer.inTime, playing);
+        }
+      } else if (rec.mediaEl && rec.mediaEl.tagName === "VIDEO" && !rec.mediaEl.paused) {
+        rec.mediaEl.pause();
+      }
+    }
+    var au = audioEls[layer.id];
+    if (au) {
+      if (active) syncMediaEl(au, time - layer.inTime, playing);
+      else if (!au.paused) au.pause();
+    }
+  });
+  document.getElementById("compTime").textContent = formatTime(time);
+  document.getElementById("tlTime").textContent = formatTime(time);
+  var ph = document.getElementById("playhead");
+  if (ph) ph.style.left = tToPct(time) + "%";
+  var label = playing ? "⏸ 停止" : "▶ 再生";
+  document.getElementById("compPlayBtn").textContent = label;
+  document.getElementById("tlPlayBtn").textContent = label;
+}
+</script>
+<script>
+"use strict";
+/* ============================================================
+   タイムライン：ツールバー／キーフレームバー／直接操作
+   ============================================================ */
+function renderTlTools() {
+  var el = document.getElementById("tlTools");
+  var html = "";
+  html += '<button type="button" class="tool-btn' + (loopPlay ? " on" : "") + '" id="loopBtn" aria-pressed="' + loopPlay + '">ループ再生：' + (loopPlay ? "ON" : "OFF") + "</button>";
+  html += '<button type="button" class="tool-btn" id="frameBackBtn" aria-label="1コマ戻す">◀ コマ戻し</button>';
+  html += '<button type="button" class="tool-btn" id="frameFwdBtn" aria-label="1コマ進める">コマ送り ▶</button>';
+  html += '<span class="sep"></span>';
+  html += '<span class="small dim">表示ズーム</span>';
+  if (zoomLevel > 1) html += '<button type="button" class="tool-btn" id="zoomOutBtn" aria-label="ズームアウト">−</button>';
+  html += '<span class="small" style="min-width:38px; text-align:center;">×' + (Math.round(zoomLevel * 10) / 10) + "</span>";
+  if (zoomLevel < 16) html += '<button type="button" class="tool-btn" id="zoomInBtn" aria-label="ズームイン">＋</button>';
+  if (zoomLevel > 1) html += '<button type="button" class="tool-btn" id="zoomResetBtn">全体表示</button>';
+  html += '<span class="small dim" style="margin-left:auto;">バーはドラッグで移動、両端で伸縮／◆はドラッグで移動</span>';
+  el.innerHTML = html;
+  document.getElementById("loopBtn").addEventListener("click", function () {
+    loopPlay = !loopPlay;
+    renderTlTools();
+  });
+  document.getElementById("frameBackBtn").addEventListener("click", function () { stepFrame(-1); });
+  document.getElementById("frameFwdBtn").addEventListener("click", function () { stepFrame(1); });
+  var zo = document.getElementById("zoomOutBtn");
+  if (zo) zo.addEventListener("click", function () { setZoom(zoomLevel / 1.5); });
+  var zi = document.getElementById("zoomInBtn");
+  if (zi) zi.addEventListener("click", function () { setZoom(zoomLevel * 1.5); });
+  var zr = document.getElementById("zoomResetBtn");
+  if (zr) zr.addEventListener("click", function () { zoomLevel = 1; viewStart = 0; clampView(); renderTimeline(); renderTlTools(); });
+}
+function setZoom(z) {
+  zoomLevel = Math.min(16, Math.max(1, z));
+  viewStart = time - viewDur() / 2;
+  clampView();
+  renderTimeline();
+  renderTlTools();
+}
+function stepFrame(dir) {
+  playing = false;
+  var step = 1 / Math.max(1, project.composition.fps);
+  seekTo(time + dir * step);
+}
+
+/* 選択中キーフレームの編集バー */
+function findSelectedKf() {
+  if (!selectedKf) return null;
+  var layer = layerById(selectedKf.layerId);
+  if (!layer) return null;
+  var prop = layer.properties[selectedKf.prop];
+  if (!prop) return null;
+  var kf = null;
+  prop.keyframes.forEach(function (k) { if (Math.abs(k.time - selectedKf.time) < 0.02) kf = k; });
+  if (!kf) return null;
+  return { layer: layer, prop: prop, kf: kf };
+}
+function renderKfBar() {
+  var bar = document.getElementById("kfBar");
+  var found = findSelectedKf();
+  if (!found) { bar.hidden = true; bar.innerHTML = ""; return; }
+  var kf = found.kf;
+  bar.hidden = false;
+  bar.innerHTML =
+    '<span style="color:var(--keyframe)">◆</span>' +
+    '<span>' + escapeHtml(found.layer.name) + " ／ " + PROP_LABELS[selectedKf.prop] + "</span>" +
+    '<label>時刻 <input type="number" class="field" style="width:76px" id="kfBarTime" min="0" max="' + project.composition.duration + '" step="0.05" value="' + kf.time + '" /></label>' +
+    '<label>値 <input type="number" class="field" style="width:76px" id="kfBarValue" step="1" value="' + kf.value + '" /></label>' +
+    '<label>補間 <select class="field" style="width:100px" id="kfBarInterp">' +
+    '<option value="linear"' + (kf.interpolation === "linear" ? " selected" : "") + '>リニア</option>' +
+    '<option value="bezier"' + (kf.interpolation === "bezier" ? " selected" : "") + '>ベジェ</option>' +
+    '<option value="hold"' + (kf.interpolation === "hold" ? " selected" : "") + '>ホールド</option></select></label>' +
+    '<button type="button" class="tool-btn danger" id="kfBarDelete">このキーフレームを削除</button>' +
+    '<button type="button" class="tool-btn" id="kfBarClose">閉じる</button>';
+  document.getElementById("kfBarTime").addEventListener("change", function (e) {
+    var v = Math.min(project.composition.duration, Math.max(0, Number(e.target.value) || 0));
+    patchLayer(found.layer.id, function (l) {
+      var c = cloneLayer(l);
+      c.properties[selectedKf.prop].keyframes.forEach(function (k) { if (Math.abs(k.time - selectedKf.time) < 0.02) k.time = v; });
+      c.properties[selectedKf.prop].keyframes.sort(function (a, b) { return a.time - b.time; });
+      return c;
+    }, { assets: false });
+    selectedKf.time = v;
+    renderKfBar();
+    updatePreview();
+  });
+  document.getElementById("kfBarValue").addEventListener("change", function (e) {
+    var v = Number(e.target.value) || 0;
+    patchLayer(found.layer.id, function (l) {
+      var c = cloneLayer(l);
+      c.properties[selectedKf.prop].keyframes.forEach(function (k) { if (Math.abs(k.time - selectedKf.time) < 0.02) k.value = v; });
+      return c;
+    }, { assets: false });
+    updatePreview();
+  });
+  document.getElementById("kfBarInterp").addEventListener("change", function (e) {
+    patchLayer(found.layer.id, function (l) {
+      var c = cloneLayer(l);
+      c.properties[selectedKf.prop].keyframes.forEach(function (k) { if (Math.abs(k.time - selectedKf.time) < 0.02) k.interpolation = e.target.value; });
+      return c;
+    }, { assets: false });
+  });
+  document.getElementById("kfBarDelete").addEventListener("click", function () {
+    patchLayer(found.layer.id, function (l) {
+      var c = cloneLayer(l);
+      c.properties[selectedKf.prop].keyframes = c.properties[selectedKf.prop].keyframes.filter(function (k) {
+        return Math.abs(k.time - selectedKf.time) >= 0.02;
+      });
+      return c;
+    }, { assets: false });
+    selectedKf = null;
+    renderKfBar();
+    updatePreview();
+  });
+  document.getElementById("kfBarClose").addEventListener("click", function () {
+    selectedKf = null;
+    renderKfBar();
+    renderTimeline();
+  });
+}
+
+function renderTimeline() {
+  clampView();
+  var dur = project.composition.duration;
+  var vd = viewDur();
+  var display = project.layers.slice().reverse();
+  var names = document.getElementById("tlNames");
+  var nh = '<div class="tl-corner">レイヤー（上が前面）</div>';
+  if (display.length === 0) {
+    nh += '<p class="small dim" style="padding:8px;">レイヤーがありません。左のパネルから追加できます。</p>';
+  }
+  display.forEach(function (l, di) {
+    nh += '<div class="tl-name-row' + (l.id === selectedId ? " selected" : "") + '">' +
+      '<span class="drag-handle" data-drag="' + l.id + '" data-di="' + di + '" title="ドラッグで並び替え" aria-label="' + escapeHtml(l.name) + 'をドラッグで並び替え">⠿</span>' +
+      '<button type="button" class="eye-btn" data-eye="' + l.id + '" aria-label="' + escapeHtml(l.name) + 'の表示切替">' + (l.visible ? "◉" : "—") + "</button>" +
+      '<button type="button" class="tl-name-btn" data-sel="' + l.id + '">' +
+      '<span class="type-badge" style="background:' + (TYPE_COLORS[l.type] || "#555") + '">' + (TYPE_LABELS[l.type] || l.type) + "</span>" +
+      escapeHtml(l.name) +
+      (l.effects.length > 0 ? '<span style="color:var(--accent); font-size:10px;"> fx' + l.effects.length + "</span>" : "") +
+      "</button></div>";
+  });
+  names.innerHTML = nh;
+  names.querySelectorAll("[data-eye]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = btn.getAttribute("data-eye");
+      patchLayer(id, function (l) { var c = cloneLayer(l); c.visible = !c.visible; return c; }, { right: false, assets: false });
+    });
+  });
+  names.querySelectorAll("[data-sel]").forEach(function (btn) {
+    btn.addEventListener("click", function () { selectLayer(btn.getAttribute("data-sel")); });
+  });
+  names.querySelectorAll("[data-drag]").forEach(function (handle) {
+    handle.addEventListener("pointerdown", function (e) { startReorderDrag(e, handle); });
+  });
+
+  var tracks = document.getElementById("tlTracks");
+  var step = vd <= 3 ? 0.5 : vd <= 12 ? 1 : vd <= 30 ? 2 : 5;
+  var th = '<div class="tl-ruler">';
+  for (var tt = Math.ceil(viewStart / step) * step; tt <= viewStart + vd + 0.001; tt += step) {
+    var label = (Math.round(tt * 10) / 10);
+    var pct = tToPct(tt);
+    var tr = pct >= 99 ? "transform:translateX(calc(-100% - 2px));" : "";
+    th += '<span style="left:' + pct + "%;" + tr + '">' + label + "s</span>";
+  }
+  th += "</div>";
+  display.forEach(function (l) {
+    var left = tToPct(l.inTime);
+    var w = Math.max(1.5, ((l.outTime - l.inTime) / vd) * 100);
+    th += '<div class="tl-track-row">' +
+      '<button type="button" class="tl-bar' + (l.id === selectedId ? " selected" : "") + '" data-bar="' + l.id + '" style="left:' + left + "%;width:" + w + "%;background:" + (TYPE_COLORS[l.type] || "#555") + ";opacity:" + (l.visible ? 0.9 : 0.35) + '">' +
+      '<span class="trim l" data-trim="l"></span><span class="trim r" data-trim="r"></span>' + escapeHtml(l.name) + "</button>";
+    if (l.id === selectedId) {
+      PROP_KEYS.forEach(function (k) {
+        l.properties[k].keyframes.forEach(function (kf) {
+          var isSel = selectedKf && selectedKf.layerId === l.id && selectedKf.prop === k && Math.abs(selectedKf.time - kf.time) < 0.02;
+          var dotPct = Math.min(99.2, Math.max(0.8, tToPct(kf.time)));
+          th += '<button type="button" class="kf-dot' + (isSel ? " selected" : "") + '" data-kf="' + l.id + "|" + k + "|" + kf.time + '" style="left:' + dotPct + '%" aria-label="' + PROP_LABELS[k] + 'のキーフレーム ' + kf.time + '秒">◆</button>';
+        });
+      });
+    } else {
+      var kfSeen = {};
+      PROP_KEYS.forEach(function (k) {
+        l.properties[k].keyframes.forEach(function (kf) { kfSeen[kf.time] = true; });
+      });
+      Object.keys(kfSeen).forEach(function (kt) {
+        th += '<span class="kf-mark" style="left:' + tToPct(Number(kt)) + '%">◆</span>';
+      });
+    }
+    th += "</div>";
+  });
+  th += '<div id="playhead"></div>';
+  tracks.innerHTML = th;
+  tracks.setAttribute("aria-valuemax", String(dur));
+  tracks.setAttribute("aria-valuenow", String(Math.round(time * 100) / 100));
+  tracks.querySelectorAll("[data-bar]").forEach(function (bar) {
+    bar.addEventListener("pointerdown", function (e) { startBarDrag(e, bar); });
+  });
+  tracks.querySelectorAll("[data-kf]").forEach(function (dot) {
+    dot.addEventListener("pointerdown", function (e) { startKfDrag(e, dot); });
+  });
+  renderKfBar();
+  updatePreview();
+}
+function selectLayer(id) {
+  selectedId = id;
+  if (selectedKf && selectedKf.layerId !== id) selectedKf = null;
+  renderRight();
+  renderTimeline();
+}
+
+/* バーのドラッグ：移動／両端トリム */
+function startBarDrag(e, bar) {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  e.stopPropagation();
+  e.preventDefault();
+  var layerId = bar.getAttribute("data-bar");
+  var layer = layerById(layerId);
+  if (!layer) return;
+  if (selectedId !== layerId) selectLayer(layerId);
+  var trimEl = e.target && e.target.getAttribute ? e.target : null;
+  var mode = "move";
+  if (trimEl && trimEl.getAttribute("data-trim") === "l") mode = "trimL";
+  if (trimEl && trimEl.getAttribute("data-trim") === "r") mode = "trimR";
+  var tracks = document.getElementById("tlTracks");
+  var rect = tracks.getBoundingClientRect();
+  var startX = e.clientX;
+  var origIn = layer.inTime, origOut = layer.outTime;
+  var len = origOut - origIn;
+  var began = false;
+  function pxToDt(px) { return (px / rect.width) * viewDur(); }
+  function onMove(ev) {
+    var dt = pxToDt(ev.clientX - startX);
+    if (!began && Math.abs(ev.clientX - startX) < 3) return;
+    if (!began) { began = true; beginDragHistory(); }
+    var dur = project.composition.duration;
+    if (mode === "move") {
+      var ni = Math.min(Math.max(origIn + dt, 0), dur - len);
+      layer.inTime = Math.round(ni * 100) / 100;
+      layer.outTime = Math.round((ni + len) * 100) / 100;
+    } else if (mode === "trimL") {
+      layer.inTime = Math.round(Math.min(Math.max(origIn + dt, 0), origOut - 0.05) * 100) / 100;
+    } else {
+      layer.outTime = Math.round(Math.max(Math.min(origOut + dt, dur), origIn + 0.05) * 100) / 100;
+    }
+    bar.style.left = tToPct(layer.inTime) + "%";
+    bar.style.width = Math.max(1.5, ((layer.outTime - layer.inTime) / viewDur()) * 100) + "%";
+    updatePreview();
+  }
+  function onUp() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    if (began) {
+      endDragHistory();
+      scheduleAutosave();
+      renderTimeline();
+      renderRight();
+    }
+  }
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+/* キーフレーム◆のドラッグ：時刻移動／クリックで選択 */
+function startKfDrag(e, dot) {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  e.stopPropagation();
+  e.preventDefault();
+  var parts = dot.getAttribute("data-kf").split("|");
+  var layerId = parts[0], propKey = parts[1], kfTime = Number(parts[2]);
+  var layer = layerById(layerId);
+  if (!layer) return;
+  var prop = layer.properties[propKey];
+  var kf = null;
+  prop.keyframes.forEach(function (k) { if (Math.abs(k.time - kfTime) < 0.02) kf = k; });
+  if (!kf) return;
+  selectedKf = { layerId: layerId, prop: propKey, time: kf.time };
+  renderKfBar();
+  document.querySelectorAll(".kf-dot").forEach(function (d) { d.classList.remove("selected"); });
+  dot.classList.add("selected");
+  var tracks = document.getElementById("tlTracks");
+  var rect = tracks.getBoundingClientRect();
+  var startX = e.clientX;
+  var origTime = kf.time;
+  var began = false;
+  function onMove(ev) {
+    var dt = ((ev.clientX - startX) / rect.width) * viewDur();
+    if (!began && Math.abs(ev.clientX - startX) < 3) return;
+    if (!began) { began = true; beginDragHistory(); }
+    var nt = Math.min(project.composition.duration, Math.max(0, origTime + dt));
+    kf.time = Math.round(nt * 100) / 100;
+    selectedKf.time = kf.time;
+    dot.style.left = tToPct(kf.time) + "%";
+  }
+  function onUp() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    if (began) {
+      prop.keyframes.sort(function (a, b) { return a.time - b.time; });
+      endDragHistory();
+      scheduleAutosave();
+    }
+    renderTimeline();
+    renderRight();
+    updatePreview();
+  }
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+
+/* レイヤーのドラッグ並び替え（表示順ベース） */
+function startReorderDrag(e, handle) {
+  if (e.button !== 0 && e.pointerType === "mouse") return;
+  e.preventDefault();
+  var layerId = handle.getAttribute("data-drag");
+  var startY = e.clientY;
+  var curDi = Number(handle.getAttribute("data-di"));
+  var began = false;
+  function displayIndexToArrayIndex(di) { return project.layers.length - 1 - di; }
+  function onMove(ev) {
+    var steps = Math.round((ev.clientY - startY) / 34);
+    if (!began && steps === 0) return;
+    if (!began) { began = true; beginDragHistory(); }
+    var targetDi = Math.min(project.layers.length - 1, Math.max(0, curDi + steps - (steps > 0 ? 0 : 0)));
+    /* 現在位置を基準に1ステップずつ詰める */
+    while (curDi < targetDi) {
+      var ai = displayIndexToArrayIndex(curDi);
+      var tmp = project.layers[ai]; project.layers[ai] = project.layers[ai - 1]; project.layers[ai - 1] = tmp;
+      curDi += 1;
+      startY += 34;
+      renderTimeline();
+    }
+    while (curDi > targetDi) {
+      var ai2 = displayIndexToArrayIndex(curDi);
+      var tmp2 = project.layers[ai2]; project.layers[ai2] = project.layers[ai2 + 1]; project.layers[ai2 + 1] = tmp2;
+      curDi -= 1;
+      startY -= 34;
+      renderTimeline();
+    }
+  }
+  function onUp() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    if (began) {
+      endDragHistory();
+      scheduleAutosave();
+      renderTimeline();
+      renderComposition();
+    }
+  }
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+}
+</script>
+<script>
+"use strict";
+/* ============================================================
+   右パネル（プロパティ／エフェクト／文字）
+   ============================================================ */
+function paramEditorHtml(def, value, dataAttrs) {
+  var v = value;
+  if (def.kind === "select") {
+    var opts = "";
+    (def.options || []).forEach(function (o) {
+      opts += '<option value="' + o.value + '"' + (String(v != null ? v : "") === o.value ? " selected" : "") + ">" + o.label + "</option>";
+    });
+    return '<label class="row-label"><span>' + def.label + '</span><select class="field" style="width:170px" ' + dataAttrs + ">" + opts + "</select></label>";
+  }
+  if (def.kind === "color") {
+    var cv = typeof v === "string" && v ? v : "#000000";
+    return '<label class="row-label"><span>' + def.label + '</span><span style="display:flex; gap:6px; align-items:center;">' +
+      '<input type="color" class="field" style="width:52px; padding:2px;" value="' + escapeHtml(cv) + '" ' + dataAttrs + " />" +
+      '<input type="text" class="field" style="width:86px" value="' + escapeHtml(typeof v === "string" ? v : "") + '" ' + dataAttrs + " /></span></label>";
+  }
+  return '<label class="row-label"><span>' + def.label + '</span><input type="number" class="field" style="width:110px" min="' +
+    (def.min != null ? def.min : "") + '" max="' + (def.max != null ? def.max : "") + '" step="' + (def.step != null ? def.step : 1) +
+    '" value="' + (typeof v === "number" ? v : Number(v != null ? v : 0)) + '" ' + dataAttrs + " /></label>";
+}
+
+function renderRight() {
+  document.querySelectorAll(".tabs [data-tab]").forEach(function (btn) {
+    btn.setAttribute("aria-selected", btn.getAttribute("data-tab") === rightTab ? "true" : "false");
+  });
+  var body = document.getElementById("rightBody");
+  var layer = selectedLayer();
+  var dur = project.composition.duration;
+  var html = "";
+
+  if (rightTab === "props") {
+    var c = project.composition;
+    html += '<p class="section-title">コンポジション設定</p>';
+    html += '<div class="row-label"><span>サイズ／fps／尺</span><span class="small">' + c.width + " × " + c.height + " ・ " + c.fps + "fps ・ " + c.duration + '秒</span></div>';
+    html += '<button type="button" class="tool-btn" id="openCompDialogBtn">コンポジション設定を変更</button>';
+    html += '<label class="row-label"><span>上スロットの余白</span><select class="field" style="width:180px" id="slotTopFill">' +
+      '<option value="black"' + (project.slots.top.fill === "black" ? " selected" : "") + '>無地の黒</option>' +
+      '<option value="blur"' + (project.slots.top.fill === "blur" ? " selected" : "") + '>ぼかし背景（空のとき）</option></select></label>';
+    html += '<label class="row-label"><span>下スロットの余白</span><select class="field" style="width:180px" id="slotBottomFill">' +
+      '<option value="black"' + (project.slots.bottom.fill === "black" ? " selected" : "") + '>無地の黒</option>' +
+      '<option value="blur"' + (project.slots.bottom.fill === "blur" ? " selected" : "") + '>ぼかし背景（空のとき）</option></select></label>';
+
+    if (!layer) {
+      html += '<p class="small dim divider">レイヤーを選択するとプロパティが編集できます</p>';
+    } else {
+      html += '<div class="divider"><p class="section-title">レイヤー：' + escapeHtml(layer.name) + "</p>";
+      html += '<label class="row-label"><span>名前</span><input type="text" class="field" style="width:180px" id="layerName" value="' + escapeHtml(layer.name) + '" /></label>';
+      html += '<label class="row-label"><span>配置スロット</span><select class="field" style="width:180px" id="layerSlot">';
+      Object.keys(SLOT_LABELS).forEach(function (k) {
+        html += '<option value="' + k + '"' + (layer.slot === k ? " selected" : "") + ">" + SLOT_LABELS[k] + "</option>";
+      });
+      html += "</select></label>";
+      if (layer.type !== "text" && layer.type !== "solid") {
+        html += '<label class="row-label"><span>素材</span><select class="field" style="width:180px" id="layerAsset"><option value="">なし</option>';
+        project.assets.filter(function (a) {
+          if (layer.type === "video") return a.kind === "video";
+          if (layer.type === "image") return a.kind === "image";
+          return a.kind === "bgm" || a.kind === "se";
+        }).forEach(function (a) {
+          html += '<option value="' + a.id + '"' + (layer.assetId === a.id ? " selected" : "") + ">" + escapeHtml(a.name) + "</option>";
+        });
+        html += "</select></label>";
+      }
+      html += '<div style="display:flex; gap:10px;">' +
+        '<label class="row-label" style="flex:1"><span>開始（秒）</span><input type="number" class="field" style="width:80px" min="0" max="' + dur + '" step="0.1" id="layerIn" value="' + layer.inTime + '" /></label>' +
+        '<label class="row-label" style="flex:1"><span>終了（秒）</span><input type="number" class="field" style="width:80px" min="0" max="' + dur + '" step="0.1" id="layerOut" value="' + layer.outTime + '" /></label></div>';
+
+      var animator = null;
+      layer.effects.forEach(function (e) { if (e.type === "text_animator") animator = e; });
+      if (animator) {
+        var adef = effectDef("text_animator");
+        html += '<div class="fx-box" style="margin-top:12px;"><p class="section-title" style="color:var(--text)">テキストアニメーター：出現パターン</p>' +
+          '<p class="small dim" style="margin:0 0 6px;">方向 × ずらし順 × 単位 × 動き の組み合わせ</p>';
+        adef.params.forEach(function (pd) {
+          html += paramEditorHtml(pd, animator.params[pd.key], 'data-param="' + pd.key + '" data-fx="' + animator.id + '"');
+        });
+        html += "</div>";
+      }
+
+      html += '<p class="section-title" style="margin-top:12px;">プロパティとキーフレーム（現在時刻 ' + time.toFixed(2) + "s）</p>";
+      PROP_KEYS.forEach(function (key) {
+        var prop = layer.properties[key];
+        var current = evalProp(prop, time);
+        html += '<div class="prop-block"><div style="display:flex; align-items:center; gap:6px;">' +
+          '<span style="width:86px; font-size:12px;">' + PROP_LABELS[key] + "</span>" +
+          '<input type="number" class="field" style="width:84px" step="1" data-prop-base="' + key + '" value="' + prop.value + '" aria-label="' + PROP_LABELS[key] + 'の基準値" />' +
+          '<span class="small dim">現在値 ' + (Math.round(current * 100) / 100) + "</span>" +
+          '<button type="button" class="tool-btn" style="margin-left:auto" data-kf-add="' + key + '" aria-label="' + PROP_LABELS[key] + 'に現在時刻でキーフレームを追加">◆ 追加</button></div>';
+        var sorted = prop.keyframes.slice().sort(function (a, b) { return a.time - b.time; });
+        sorted.forEach(function (kf, idx) {
+          html += '<div class="kf-row"><span style="color:var(--keyframe)">◆</span>' +
+            '<input type="number" class="field" style="width:66px" min="0" max="' + dur + '" step="0.05" data-kf-time="' + key + ":" + idx + '" value="' + kf.time + '" aria-label="キーフレーム時刻" />' +
+            '<input type="number" class="field" style="width:66px" step="1" data-kf-value="' + key + ":" + idx + '" value="' + kf.value + '" aria-label="キーフレーム値" />' +
+            '<select class="field" style="width:96px" data-kf-interp="' + key + ":" + idx + '" aria-label="キーフレーム補間">' +
+            '<option value="linear"' + (kf.interpolation === "linear" ? " selected" : "") + '>リニア</option>' +
+            '<option value="bezier"' + (kf.interpolation === "bezier" ? " selected" : "") + '>ベジェ</option>' +
+            '<option value="hold"' + (kf.interpolation === "hold" ? " selected" : "") + '>ホールド</option></select>' +
+            '<button type="button" class="tool-btn" data-kf-del="' + key + ":" + idx + '" aria-label="キーフレームを削除">✕</button></div>';
+        });
+        html += "</div>";
+      });
+      html += '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+        '<button type="button" class="tool-btn" id="dupLayerBtn">レイヤーを複製</button>' +
+        '<button type="button" class="tool-btn danger" id="deleteLayerBtn">このレイヤーを削除</button></div></div>';
+    }
+    body.innerHTML = html;
+    bindPropsTab(body, layer);
+  } else if (rightTab === "effects") {
+    html += '<p class="section-title">プリセット（v1）</p>';
+    EFFECT_DEFS.forEach(function (def) {
+      html += '<div class="preset-row"><div style="flex:1"><p style="margin:0; font-size:12px; font-weight:600;">' + def.label +
+        '</p><p class="small dim" style="margin:2px 0 0;">' + def.description + "</p></div>" +
+        (layer ? '<button type="button" class="tool-btn" data-addfx="' + def.type + '">追加</button>' : "") + "</div>";
+    });
+    if (!layer) {
+      html += '<p class="small dim" style="margin-top:8px;">レイヤーを選択すると、プリセットを追加できます</p>';
+    } else {
+      html += '<p class="section-title divider">適用中：' + escapeHtml(layer.name) + "（上から順に適用）</p>";
+      if (layer.effects.length === 0) html += '<p class="small dim">エフェクトはまだありません</p>';
+      layer.effects.forEach(function (fx, idx) {
+        var def = effectDef(fx.type);
+        html += '<div class="fx-box"><div style="display:flex; align-items:center; gap:6px;">' +
+          '<label style="display:flex; align-items:center; min-height:32px;"><input type="checkbox" data-fx-toggle="' + fx.id + '"' + (fx.enabled ? " checked" : "") + ' aria-label="有効切替" /></label>' +
+          '<span style="flex:1; font-size:12px; font-weight:600;">' + (def ? def.label : fx.type) + "</span>" +
+          (idx > 0 ? '<button type="button" class="tool-btn" data-fx-up="' + fx.id + '">↑</button>' : "") +
+          (idx < layer.effects.length - 1 ? '<button type="button" class="tool-btn" data-fx-down="' + fx.id + '">↓</button>' : "") +
+          '<button type="button" class="tool-btn" data-fx-del="' + fx.id + '" aria-label="エフェクトを削除">✕</button></div>';
+        if (def) {
+          def.params.forEach(function (pd) {
+            html += paramEditorHtml(pd, fx.params[pd.key], 'data-param="' + pd.key + '" data-fx="' + fx.id + '"');
+          });
+        }
+        html += "</div>";
+      });
+    }
+    body.innerHTML = html;
+    bindEffectsTab(body, layer);
+  } else if (rightTab === "text") {
+    if (layer && layer.type === "text") {
+      html += '<label style="display:block;"><span class="small dim">テキスト内容</span>' +
+        '<textarea class="field" style="width:100%; margin-top:4px;" rows="3" id="textContent">' + escapeHtml(layer.text) + "</textarea></label>";
+      html += '<label class="row-label"><span>フォントサイズ</span><input type="number" class="field" style="width:110px" min="10" max="200" step="1" id="textSize" value="' + layer.style.fontSize + '" /></label>';
+      html += '<label class="row-label"><span>文字色</span><input type="color" class="field" style="width:52px; padding:2px;" id="textColor" value="' + escapeHtml(layer.style.color) + '" /></label>';
+      html += '<label class="row-label"><span>太さ</span><select class="field" style="width:170px" id="textWeight">' +
+        [700, 800, 900].map(function (w) {
+          return '<option value="' + w + '"' + (layer.style.fontWeight === w ? " selected" : "") + ">" + w + (w === 700 ? "（太字）" : w === 800 ? "（極太）" : "（最太）") + "</option>";
+        }).join("") + "</select></label>";
+      html += '<label class="row-label"><span>配置</span><select class="field" style="width:170px" id="textAlign">' +
+        '<option value="left"' + (layer.style.align === "left" ? " selected" : "") + '>左揃え</option>' +
+        '<option value="center"' + (layer.style.align === "center" ? " selected" : "") + '>中央揃え</option>' +
+        '<option value="right"' + (layer.style.align === "right" ? " selected" : "") + '>右揃え</option></select></label>';
+      html += '<label class="row-label"><span>帯（テロップ背景）</span><span style="display:flex; gap:6px; align-items:center;">' +
+        '<input type="color" class="field" style="width:52px; padding:2px;" id="bandColor" value="' + escapeHtml(layer.style.band || "#1d4ed8") + '" />' +
+        '<button type="button" class="tool-btn" id="bandClear">帯なし</button></span></label>';
+      html += '<p class="small dim" style="margin-top:10px;">出現の動きは「プロパティ」タブのテキストアニメーター、または「エフェクト＆プリセット」タブで変更できます。コンポ画面のテキストをダブルクリックしても文言を編集できます。</p>';
+    } else {
+      html += '<p class="small dim">テキストレイヤーを選択すると、文言と書式が編集できます</p>';
+    }
+    body.innerHTML = html;
+    bindTextTab(body, layer);
+  }
+}
+
+function bindPropsTab(body, layer) {
+  document.getElementById("openCompDialogBtn").addEventListener("click", openCompDialog);
+  document.getElementById("slotTopFill").addEventListener("change", function (e) {
+    update(function (p) { p.slots.top.fill = e.target.value; }, { right: false });
+  });
+  document.getElementById("slotBottomFill").addEventListener("change", function (e) {
+    update(function (p) { p.slots.bottom.fill = e.target.value; }, { right: false });
+  });
+  if (!layer) return;
+  var lid = layer.id;
+  document.getElementById("layerName").addEventListener("input", function (e) {
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.name = e.target.value; return c; }, { right: false });
+  });
+  document.getElementById("layerSlot").addEventListener("change", function (e) {
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.slot = e.target.value; return c; }, { right: false });
+  });
+  var assetSel = document.getElementById("layerAsset");
+  if (assetSel) assetSel.addEventListener("change", function (e) {
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.assetId = e.target.value === "" ? null : e.target.value; return c; }, { right: false });
+  });
+  document.getElementById("layerIn").addEventListener("input", function (e) {
+    var v = Number(e.target.value) || 0;
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.inTime = Math.min(v, c.outTime); return c; }, { right: false });
+  });
+  document.getElementById("layerOut").addEventListener("input", function (e) {
+    var v = Number(e.target.value) || 0;
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.outTime = Math.max(v, c.inTime); return c; }, { right: false });
+  });
+  body.querySelectorAll("[data-param]").forEach(function (input) {
+    input.addEventListener("input", function () {
+      var key = input.getAttribute("data-param");
+      var fxId = input.getAttribute("data-fx");
+      var def = null;
+      EFFECT_DEFS.forEach(function (d) { d.params.forEach(function (pd) { if (pd.key === key) def = pd; }); });
+      var val = input.value;
+      if (def && def.kind === "number") val = Number(val);
+      patchEffect(lid, fxId, function (e2) {
+        var c = Object.assign({}, e2); c.params = Object.assign({}, e2.params); c.params[key] = val; return c;
+      }, { right: false, assets: false, timeline: false });
+      renderComposition();
+    });
+  });
+  body.querySelectorAll("[data-prop-base]").forEach(function (input) {
+    input.addEventListener("input", function () {
+      var key = input.getAttribute("data-prop-base");
+      var v = Number(input.value) || 0;
+      patchLayer(lid, function (l) {
+        var c = cloneLayer(l); c.properties[key].value = v; return c;
+      }, { right: false, assets: false, timeline: false });
+      updatePreview();
+    });
+  });
+  body.querySelectorAll("[data-kf-add]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var key = btn.getAttribute("data-kf-add");
+      patchLayer(lid, function (l) {
+        var c = cloneLayer(l);
+        var cur = evalProp(c.properties[key], time);
+        var kfs = c.properties[key].keyframes.filter(function (k) { return Math.abs(k.time - time) > 0.001; });
+        kfs.push({ time: Math.round(time * 100) / 100, value: Math.round(cur * 100) / 100, interpolation: "bezier" });
+        kfs.sort(function (a, b) { return a.time - b.time; });
+        c.properties[key].keyframes = kfs;
+        return c;
+      }, { assets: false });
+    });
+  });
+  function kfPatch(attr, fn) {
+    body.querySelectorAll("[" + attr + "]").forEach(function (input) {
+      input.addEventListener("input", function () {
+        var parts = input.getAttribute(attr).split(":");
+        var key = parts[0], idx = Number(parts[1]);
+        patchLayer(lid, function (l) {
+          var c = cloneLayer(l);
+          var sorted = c.properties[key].keyframes.slice().sort(function (a, b) { return a.time - b.time; });
+          fn(sorted, idx, input);
+          c.properties[key].keyframes = sorted;
+          return c;
+        }, { right: false, assets: false });
+        updatePreview();
+      });
+    });
+  }
+  kfPatch("data-kf-time", function (sorted, idx, input) { if (sorted[idx]) sorted[idx].time = Number(input.value) || 0; });
+  kfPatch("data-kf-value", function (sorted, idx, input) { if (sorted[idx]) sorted[idx].value = Number(input.value) || 0; });
+  kfPatch("data-kf-interp", function (sorted, idx, input) { if (sorted[idx]) sorted[idx].interpolation = input.value; });
+  body.querySelectorAll("[data-kf-del]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var parts = btn.getAttribute("data-kf-del").split(":");
+      var key = parts[0], idx = Number(parts[1]);
+      patchLayer(lid, function (l) {
+        var c = cloneLayer(l);
+        var sorted = c.properties[key].keyframes.slice().sort(function (a, b) { return a.time - b.time; });
+        sorted.splice(idx, 1);
+        c.properties[key].keyframes = sorted;
+        return c;
+      }, { assets: false });
+    });
+  });
+  document.getElementById("dupLayerBtn").addEventListener("click", function () {
+    var src = layerById(lid);
+    if (!src) return;
+    var copy = cloneLayer(src);
+    copy.id = uid("layer");
+    copy.name = src.name + " のコピー";
+    update(function (p) {
+      var idx = p.layers.findIndex(function (l) { return l.id === lid; });
+      p.layers.splice(idx + 1, 0, copy);
+    });
+    selectedId = copy.id;
+    renderRight();
+    renderTimeline();
+    renderComposition();
+  });
+  document.getElementById("deleteLayerBtn").addEventListener("click", function () {
+    update(function (p) { p.layers = p.layers.filter(function (l) { return l.id !== lid; }); });
+    if (selectedId === lid) { selectedId = null; selectedKf = null; renderRight(); renderTimeline(); }
+  });
+}
+
+function bindEffectsTab(body, layer) {
+  if (!layer) return;
+  var lid = layer.id;
+  body.querySelectorAll("[data-addfx]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var def = effectDef(btn.getAttribute("data-addfx"));
+      if (!def) return;
+      patchLayer(lid, function (l) {
+        var c = cloneLayer(l);
+        c.effects.push({ id: uid("fx"), type: def.type, enabled: true, params: Object.assign({}, def.defaults) });
+        return c;
+      }, { assets: false });
+    });
+  });
+  body.querySelectorAll("[data-fx-toggle]").forEach(function (input) {
+    input.addEventListener("change", function () {
+      var fxId = input.getAttribute("data-fx-toggle");
+      patchEffect(lid, fxId, function (e) { return Object.assign({}, e, { enabled: input.checked }); }, { right: false, assets: false, timeline: false });
+      renderComposition();
+    });
+  });
+  body.querySelectorAll("[data-fx-del]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var fxId = btn.getAttribute("data-fx-del");
+      patchLayer(lid, function (l) {
+        var c = cloneLayer(l);
+        c.effects = c.effects.filter(function (e) { return e.id !== fxId; });
+        return c;
+      }, { assets: false });
+    });
+  });
+  function moveFx(fxId, dir) {
+    patchLayer(lid, function (l) {
+      var c = cloneLayer(l);
+      var idx = -1;
+      c.effects.forEach(function (e, i) { if (e.id === fxId) idx = i; });
+      var j = idx + dir;
+      if (idx < 0 || j < 0 || j >= c.effects.length) return c;
+      var tmp = c.effects[idx]; c.effects[idx] = c.effects[j]; c.effects[j] = tmp;
+      return c;
+    }, { assets: false });
+  }
+  body.querySelectorAll("[data-fx-up]").forEach(function (btn) {
+    btn.addEventListener("click", function () { moveFx(btn.getAttribute("data-fx-up"), -1); });
+  });
+  body.querySelectorAll("[data-fx-down]").forEach(function (btn) {
+    btn.addEventListener("click", function () { moveFx(btn.getAttribute("data-fx-down"), 1); });
+  });
+  body.querySelectorAll("[data-param]").forEach(function (input) {
+    input.addEventListener("input", function () {
+      var key = input.getAttribute("data-param");
+      var fxId = input.getAttribute("data-fx");
+      var def = null;
+      EFFECT_DEFS.forEach(function (d) { d.params.forEach(function (pd) { if (pd.key === key) def = pd; }); });
+      var val = input.value;
+      if (def && def.kind === "number") val = Number(val);
+      patchEffect(lid, fxId, function (e) {
+        var c = Object.assign({}, e); c.params = Object.assign({}, e.params); c.params[key] = val; return c;
+      }, { right: false, assets: false, timeline: false });
+      renderComposition();
+    });
+  });
+}
+
+function bindTextTab(body, layer) {
+  if (!layer || layer.type !== "text") return;
+  var lid = layer.id;
+  function patchStyle(fn) {
+    patchLayer(lid, function (l) { var c = cloneLayer(l); fn(c); return c; }, { right: false, assets: false, timeline: false });
+  }
+  document.getElementById("textContent").addEventListener("input", function (e) {
+    patchStyle(function (c) { c.text = e.target.value; });
+    renderComposition();
+  });
+  document.getElementById("textSize").addEventListener("input", function (e) {
+    patchStyle(function (c) { c.style.fontSize = Number(e.target.value) || 10; });
+    renderComposition();
+  });
+  document.getElementById("textColor").addEventListener("input", function (e) {
+    patchStyle(function (c) { c.style.color = e.target.value; });
+    renderComposition();
+  });
+  document.getElementById("textWeight").addEventListener("change", function (e) {
+    patchStyle(function (c) { c.style.fontWeight = Number(e.target.value); });
+    renderComposition();
+  });
+  document.getElementById("textAlign").addEventListener("change", function (e) {
+    patchStyle(function (c) { c.style.align = e.target.value; });
+    renderComposition();
+  });
+  document.getElementById("bandColor").addEventListener("input", function (e) {
+    patchStyle(function (c) { c.style.band = e.target.value; });
+    renderComposition();
+  });
+  document.getElementById("bandClear").addEventListener("click", function () {
+    patchStyle(function (c) { c.style.band = ""; });
+    renderComposition();
+  });
+}
+
+/* ================= コンポジション設定ダイアログ ================= */
+function openCompDialog() {
+  var c = project.composition;
+  document.getElementById("dlgW").value = c.width;
+  document.getElementById("dlgH").value = c.height;
+  document.getElementById("dlgFps").value = c.fps;
+  document.getElementById("dlgDur").value = c.duration;
+  document.getElementById("compDialog").hidden = false;
+}
+function closeCompDialog() { document.getElementById("compDialog").hidden = true; }
+function applyCompDialog() {
+  var w = Math.min(4320, Math.max(120, Number(document.getElementById("dlgW").value) || 1080));
+  var h = Math.min(4320, Math.max(120, Number(document.getElementById("dlgH").value) || 1920));
+  var fps = Math.min(120, Math.max(1, Number(document.getElementById("dlgFps").value) || 30));
+  var dur = Math.min(600, Math.max(1, Number(document.getElementById("dlgDur").value) || 10));
+  update(function (p) {
+    p.composition.width = w;
+    p.composition.height = h;
+    p.composition.fps = fps;
+    p.composition.duration = dur;
+  });
+  if (time > dur) time = dur;
+  clampView();
+  closeCompDialog();
+  renderAll();
+}
+
+/* ================= 再生 ================= */
+var lastFrameAt = 0;
+function playLoop(now) {
+  if (!playing) return;
+  var dt = Math.min(0.1, (now - lastFrameAt) / 1000);
+  lastFrameAt = now;
+  time += dt;
+  if (time >= project.composition.duration) {
+    if (loopPlay) {
+      time = 0;
+    } else {
+      time = project.composition.duration;
+      playing = false;
+    }
+  }
+  updatePreview();
+  if (playing) requestAnimationFrame(playLoop);
+}
+function togglePlay() {
+  if (!playing && time >= project.composition.duration) time = 0;
+  playing = !playing;
+  if (playing) {
+    lastFrameAt = performance.now();
+    requestAnimationFrame(playLoop);
+  }
+  updatePreview();
+}
+function seekTo(t) {
+  time = Math.min(project.composition.duration, Math.max(0, t));
+  updatePreview();
+}
+
+/* ================= 全体描画とイベント ================= */
+function renderAll() {
+  renderHeader();
+  renderAssets();
+  renderRight();
+  renderTlTools();
+  renderTimeline();
+  renderComposition();
+  renderSaveStatus();
+}
+
+document.getElementById("projectName").addEventListener("input", function (e) {
+  project.name = e.target.value;
+  scheduleAutosave();
+  document.getElementById("compName").textContent = project.name;
+  document.getElementById("tlName").textContent = project.name;
+});
+document.getElementById("openJsonInput").addEventListener("change", function (e) {
+  if (e.target.files && e.target.files[0]) openProjectFile(e.target.files[0]);
+  e.target.value = "";
+});
+document.getElementById("addAssetBtn").addEventListener("click", function () {
+  document.getElementById("assetFileInput").click();
+});
+document.getElementById("assetFileInput").addEventListener("change", function (e) {
+  addAssetFiles(e.target.files);
+  e.target.value = "";
+});
+document.getElementById("relinkFileInput").addEventListener("change", function (e) {
+  if (e.target.files && e.target.files[0]) relinkAssetFile(e.target.files[0]);
+  e.target.value = "";
+});
+document.getElementById("addLayerBtn").addEventListener("click", function () {
+  var type = document.getElementById("newLayerType").value;
+  var layer = createLayer(type, project.composition.duration);
+  update(function (p) { p.layers.push(layer); });
+  selectedId = layer.id;
+  renderRight();
+  renderTimeline();
+  renderComposition();
+});
+document.querySelectorAll(".tabs [data-tab]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    rightTab = btn.getAttribute("data-tab");
+    renderRight();
+  });
+});
+document.getElementById("compPlayBtn").addEventListener("click", togglePlay);
+document.getElementById("tlPlayBtn").addEventListener("click", togglePlay);
+document.getElementById("tlStartBtn").addEventListener("click", function () {
+  playing = false;
+  seekTo(0);
+});
+document.getElementById("compSettingsBtn").addEventListener("click", openCompDialog);
+document.getElementById("dlgCancel").addEventListener("click", closeCompDialog);
+document.getElementById("dlgApply").addEventListener("click", applyCompDialog);
+document.getElementById("compDialog").addEventListener("click", function (e) {
+  if (e.target === this) closeCompDialog();
+});
+
+document.addEventListener("keydown", function (e) {
+  var target = e.target;
+  var tag = target && target.tagName ? target.tagName : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (target && target.isContentEditable)) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+    var key = e.key.toLowerCase();
+    if (key === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((key === "z" && e.shiftKey) || key === "y") { e.preventDefault(); redo(); }
+  }
+});
+
+var tlDragging = false;
+function seekFromPointer(e) {
+  var tracks = document.getElementById("tlTracks");
+  var rect = tracks.getBoundingClientRect();
+  var ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  seekTo(pctToT(ratio * 100));
+}
+var tlTracksEl = document.getElementById("tlTracks");
+tlTracksEl.addEventListener("pointerdown", function (e) {
+  tlDragging = true;
+  try { tlTracksEl.setPointerCapture(e.pointerId); } catch (err) {}
+  seekFromPointer(e);
+});
+tlTracksEl.addEventListener("pointermove", function (e) { if (tlDragging) seekFromPointer(e); });
+tlTracksEl.addEventListener("pointerup", function () { tlDragging = false; });
+tlTracksEl.addEventListener("keydown", function (e) {
+  if (e.key === "ArrowRight") seekTo(time + 0.1);
+  if (e.key === "ArrowLeft") seekTo(time - 0.1);
+});
+
+var resizeTimer = null;
+window.addEventListener("resize", function () {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(renderComposition, 200);
+});
+
+if (selectedId === null && project.layers.length > 0) {
+  selectedId = project.layers[project.layers.length - 1].id;
+}
+lastSignature = stateSignature(project);
+renderAll();
+</script>
+</body>
+</html>
