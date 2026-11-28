@@ -104,20 +104,35 @@
       }
 
       /* ---- コンポジション ---- */
-      .comp-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; flex: 1; }
+      html, body { overflow-x: clip; }
+      .comp-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; flex: 1; min-width: 0; width: 100%; }
       #comp {
-        position: relative; width: min(400px, 100%);
+        position: relative; width: min(560px, 100%);
         aspect-ratio: 1080 / 1920;
         background: #000; overflow: hidden;
         box-shadow: 0 0 0 1px #3d3d3d;
+        flex-shrink: 0;
       }
       @media (min-width: 1024px) {
-        #comp { width: min(400px, calc((100vh - 330px) * var(--comp-ar, 0.5625))); min-width: 200px; }
+        /* 高さ上限 (100vh-330px) × アスペクト比 と、パネル幅・最大幅のうち最小を採用。
+           縦長では高さ基準で細く、横長では幅いっぱいに広がる */
+        #comp { width: min(100%, 720px, calc((100vh - 330px) * var(--comp-ar, 0.5625))); min-width: 200px; }
       }
       .slot { position: absolute; left: 0; right: 0; overflow: hidden; }
       #slotTop { top: 0; height: 34.15%; }
       #slotCenter { top: 34.15%; height: 31.7%; background: #000; }
       #slotBottom { bottom: 0; height: 34.15%; }
+      /* 横長・正方形：中央が全面を占め、上下は中央に重なる帯として表示（背景で映像を隠さない） */
+      #comp.is-landscape #slotCenter { z-index: 1; }
+      #comp.is-landscape #slotTop, #comp.is-landscape #slotBottom { z-index: 3; background: transparent; overflow: visible; pointer-events: none; }
+      #comp.is-landscape #slotTop .slot-layers, #comp.is-landscape #slotBottom .slot-layers { pointer-events: none; }
+      #comp.is-landscape #slotTop .layer-el, #comp.is-landscape #slotBottom .layer-el { pointer-events: auto; }
+      #comp.is-landscape #slotTop .slot-bg, #comp.is-landscape #slotBottom .slot-bg { display: none !important; }
+      .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 4px 0 12px; }
+      .preset-btn { text-align: left; line-height: 1.35; }
+      .preset-btn .preset-size { display: block; font-size: 11px; color: var(--dim); }
+      .preset-btn.on { border-color: var(--accent); color: var(--accent); }
+      .preset-btn.on .preset-size { color: var(--accent); }
       .slot-bg { position: absolute; inset: 0; background: #000; overflow: hidden; }
       .slot-bg video { width: 100%; height: 100%; object-fit: cover; filter: blur(16px) brightness(.7); transform: scale(1.25); }
       .slot-bg.blur-fallback {
@@ -325,11 +340,25 @@
       <div class="modal panel" role="dialog" aria-modal="true" aria-label="コンポジション設定">
         <div class="panel-head">コンポジション設定</div>
         <div class="body">
+          <p class="section-title">プリセット（px）</p>
+          <div class="preset-grid" id="dlgPresets">
+            <button type="button" class="tool-btn preset-btn" data-preset-w="1080" data-preset-h="1920">9:16 縦（Shorts）<span class="preset-size">1080 × 1920 px</span></button>
+            <button type="button" class="tool-btn preset-btn" data-preset-w="1920" data-preset-h="1080">16:9 横<span class="preset-size">1920 × 1080 px</span></button>
+            <button type="button" class="tool-btn preset-btn" data-preset-w="1080" data-preset-h="1080">1:1 正方形<span class="preset-size">1080 × 1080 px</span></button>
+            <button type="button" class="tool-btn preset-btn" data-preset-w="1080" data-preset-h="1350">4:5 縦<span class="preset-size">1080 × 1350 px</span></button>
+            <button type="button" class="tool-btn preset-btn" data-preset-w="1280" data-preset-h="720">HD 横<span class="preset-size">1280 × 720 px</span></button>
+            <button type="button" class="tool-btn preset-btn" data-preset-w="720" data-preset-h="1280">HD 縦<span class="preset-size">720 × 1280 px</span></button>
+          </div>
+          <p class="section-title">カスタムサイズ（px）</p>
           <label class="row-label"><span>幅（px）</span><input type="number" class="field" style="width:130px" id="dlgW" min="120" max="4320" step="10" aria-label="幅（px）" /></label>
           <label class="row-label"><span>高さ（px）</span><input type="number" class="field" style="width:130px" id="dlgH" min="120" max="4320" step="10" aria-label="高さ（px）" /></label>
+          <div style="display:flex; align-items:center; gap:8px; margin:6px 0 2px;">
+            <button type="button" class="tool-btn" id="dlgSwap">⇄ 幅と高さを入れ替え</button>
+            <span class="small" id="dlgAspect" aria-live="polite"></span>
+          </div>
           <label class="row-label"><span>フレームレート（fps）</span><input type="number" class="field" style="width:130px" id="dlgFps" min="1" max="120" step="1" aria-label="フレームレート（fps）" /></label>
           <label class="row-label"><span>尺（秒）</span><input type="number" class="field" style="width:130px" id="dlgDur" min="1" max="600" step="0.5" aria-label="尺（秒）" /></label>
-          <p class="small dim" style="margin:10px 0 0;">中央の映像エリアは 16:9 として計算し、残りを上下の余白に割り振ります。</p>
+          <p class="small dim" style="margin:10px 0 0;">幅・高さは 120〜4320 px の自由な値を入力できます。縦長では中央の映像エリアを 16:9 として残りを上下に割り振り、横長・正方形では中央の映像エリアが画面いっぱいに広がり、上下のレイヤーは映像に重なる帯として表示されます。サイズを変えても既存レイヤーの座標（px）は書き換わりません。</p>
           <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
             <button type="button" class="tool-btn" id="dlgCancel">キャンセル</button>
             <button type="button" class="tool-btn accent" id="dlgApply">適用</button>
@@ -604,7 +633,7 @@ function escapeHtml(s) {
    ============================================================ */
 var LS_KEY = "editdesk-public-project-v1";
 var SLOT_LABELS = {
-  top: "上（見出し）", center: "中央（ゲーム画面）", bottom: "下（解説）",
+  top: "上（見出し／横長では上部オーバーレイ）", center: "中央（メイン映像）", bottom: "下（解説／横長では下部オーバーレイ）",
   overlay: "全面オーバーレイ", none: "画面外（音声など）"
 };
 var KIND_LABELS = { video: "動画", image: "画像", bgm: "BGM", se: "効果音" };
@@ -791,7 +820,8 @@ function renderHeader() {
   if (document.activeElement !== nameInput) nameInput.value = project.name;
   document.getElementById("compName").textContent = project.name;
   document.getElementById("tlName").textContent = project.name;
-  document.getElementById("compSize").textContent = project.composition.width + " × " + project.composition.height;
+  document.getElementById("compSize").textContent = project.composition.width + " × " + project.composition.height + " px（" +
+    (project.composition.width > project.composition.height ? "横長" : project.composition.width < project.composition.height ? "縦長" : "正方形") + "）";
   document.getElementById("compFps").textContent = project.composition.fps + " fps";
   document.getElementById("compDur").textContent = formatTime(project.composition.duration);
   var actions = document.getElementById("topActions");
@@ -1311,19 +1341,33 @@ function renderComposition() {
   var W = project.composition.width, H = project.composition.height;
   compEl.style.aspectRatio = W + " / " + H;
   compEl.style.setProperty("--comp-ar", String(W / H));
-  /* 中央16:9エリアと上下スロットの割り振り */
-  var centerFrac = Math.min(1, (W * 9 / 16) / H);
-  var topFrac = (1 - centerFrac) / 2;
+  /* スロット割り振りの汎用化：
+     縦長 (H > W) … 中央を 16:9 の帯とし、残りを上下に均等割り
+     横長・正方形 (W >= H) … 中央が全面を占め、上下は中央に重なる帯（22%）として表示 */
+  var isLandscape = W >= H;
+  compEl.classList.toggle("is-landscape", isLandscape);
+  compEl.classList.toggle("is-portrait", !isLandscape);
   var slotTop = document.getElementById("slotTop");
   var slotCenter = document.getElementById("slotCenter");
   var slotBottom = document.getElementById("slotBottom");
-  slotTop.style.height = (topFrac * 100) + "%";
-  slotCenter.style.top = (topFrac * 100) + "%";
-  slotCenter.style.height = (centerFrac * 100) + "%";
-  slotBottom.style.height = (topFrac * 100) + "%";
+  if (isLandscape) {
+    slotCenter.style.top = "0%";
+    slotCenter.style.height = "100%";
+    slotTop.style.top = "0";
+    slotTop.style.height = "22%";
+    slotBottom.style.height = "22%";
+  } else {
+    var centerFrac = Math.min(1, (W * 9 / 16) / H);
+    var topFrac = (1 - centerFrac) / 2;
+    slotTop.style.top = "";
+    slotTop.style.height = (topFrac * 100) + "%";
+    slotCenter.style.top = (topFrac * 100) + "%";
+    slotCenter.style.height = (centerFrac * 100) + "%";
+    slotBottom.style.height = (topFrac * 100) + "%";
+  }
 
   var s = compEl.clientWidth / W;
-  if (!(s > 0)) s = 360 / 1080;
+  if (!(s > 0)) s = 360 / W;
   layerEls = {};
   bgVideoEls = { top: null, bottom: null };
   ["Top", "Center", "Bottom"].forEach(function (cap) {
@@ -1396,13 +1440,15 @@ function syncMediaEl(el, localT, shouldPlay) {
 function updatePreview() {
   var compEl = document.getElementById("comp");
   var s = compEl.clientWidth / project.composition.width;
-  if (!(s > 0)) s = 360 / 1080;
+  if (!(s > 0)) s = 360 / project.composition.width;
+  var isLandscapeComp = project.composition.width >= project.composition.height;
   ["top", "bottom"].forEach(function (slot) {
     var bg = document.querySelector("#slot" + slot.charAt(0).toUpperCase() + slot.slice(1) + " .slot-bg");
     var hasContent = project.layers.some(function (l) {
       return l.slot === slot && l.type !== "audio" && isLayerActive(l, time);
     });
-    var showBg = project.slots[slot].fill === "blur" && !hasContent;
+    /* 横長・正方形では上下背景を表示しない（中央の映像を隠さない）。fill設定自体は保持される */
+    var showBg = !isLandscapeComp && project.slots[slot].fill === "blur" && !hasContent;
     bg.style.display = showBg ? "" : "none";
     if (bgVideoEls[slot]) {
       var centerLayer = null;
@@ -1615,13 +1661,23 @@ function renderTimeline() {
 
   var tracks = document.getElementById("tlTracks");
   var step = vd <= 3 ? 0.5 : vd <= 12 ? 1 : vd <= 30 ? 2 : 5;
+  var ticks = [];
+  for (var tt0 = Math.ceil(viewStart / step) * step; tt0 <= viewStart + vd + 0.001; tt0 += step) ticks.push(tt0);
   var th = '<div class="tl-ruler">';
-  for (var tt = Math.ceil(viewStart / step) * step; tt <= viewStart + vd + 0.001; tt += step) {
+  ticks.forEach(function (tt, ti) {
     var label = (Math.round(tt * 10) / 10);
     var pct = tToPct(tt);
-    var tr = pct >= 99 ? "transform:translateX(calc(-100% - 2px));" : "";
-    th += '<span style="left:' + pct + "%;" + tr + '">' + label + "s</span>";
-  }
+    var isLast = ti === ticks.length - 1;
+    /* 最後の目盛りだけラベルを内側向き（右端に寄せて右にはみ出さない）にする。
+       それ以外も右端付近では内側へ倒し、コンテナの overflow:hidden と合わせて画面外へ出さない */
+    if (isLast && pct > 92) {
+      th += '<span style="left:auto; right:2px; transform:none;">' + label + "s</span>";
+    } else if (pct >= 99) {
+      th += '<span style="left:' + pct + '%; transform:translateX(calc(-100% - 2px));">' + label + "s</span>";
+    } else {
+      th += '<span style="left:' + pct + '%;">' + label + "s</span>";
+    }
+  });
   th += "</div>";
   display.forEach(function (l) {
     var left = tToPct(l.inTime);
@@ -1848,7 +1904,7 @@ function renderRight() {
   if (rightTab === "props") {
     var c = project.composition;
     html += '<p class="section-title">コンポジション設定</p>';
-    html += '<div class="row-label"><span>サイズ／fps／尺</span><span class="small">' + c.width + " × " + c.height + " ・ " + c.fps + "fps ・ " + c.duration + '秒</span></div>';
+    html += '<div class="row-label"><span>サイズ／fps／尺</span><span class="small">' + c.width + " × " + c.height + " px（" + (c.width > c.height ? "横長" : c.width < c.height ? "縦長" : "正方形") + "） ・ " + c.fps + "fps ・ " + c.duration + '秒</span></div>';
     html += '<button type="button" class="tool-btn" id="openCompDialogBtn">コンポジション設定を変更</button>';
     html += '<label class="row-label"><span>上スロットの余白</span><select class="field" style="width:180px" id="slotTopFill">' +
       '<option value="black"' + (project.slots.top.fill === "black" ? " selected" : "") + '>無地の黒</option>' +
@@ -2198,6 +2254,24 @@ function bindTextTab(body, layer) {
 }
 
 /* ================= コンポジション設定ダイアログ ================= */
+function gcd2(a, b) { a = Math.abs(Math.round(a)); b = Math.abs(Math.round(b)); while (b) { var r = a % b; a = b; b = r; } return a || 1; }
+function updateDlgAspect() {
+  var w = Number(document.getElementById("dlgW").value) || 0;
+  var h = Number(document.getElementById("dlgH").value) || 0;
+  var el = document.getElementById("dlgAspect");
+  if (w > 0 && h > 0) {
+    var g = gcd2(w, h);
+    var orient = w > h ? "横長" : w < h ? "縦長" : "正方形";
+    el.textContent = w + " × " + h + " px ・ " + (w / g) + ":" + (h / g) + " ・ " + orient;
+  } else {
+    el.textContent = "";
+  }
+  document.querySelectorAll("#dlgPresets [data-preset-w]").forEach(function (btn) {
+    var on = Number(btn.getAttribute("data-preset-w")) === w && Number(btn.getAttribute("data-preset-h")) === h;
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
 function openCompDialog() {
   var c = project.composition;
   document.getElementById("dlgW").value = c.width;
@@ -2205,6 +2279,7 @@ function openCompDialog() {
   document.getElementById("dlgFps").value = c.fps;
   document.getElementById("dlgDur").value = c.duration;
   document.getElementById("compDialog").hidden = false;
+  updateDlgAspect();
 }
 function closeCompDialog() { document.getElementById("compDialog").hidden = true; }
 function applyCompDialog() {
@@ -2312,6 +2387,20 @@ document.getElementById("tlStartBtn").addEventListener("click", function () {
 document.getElementById("compSettingsBtn").addEventListener("click", openCompDialog);
 document.getElementById("dlgCancel").addEventListener("click", closeCompDialog);
 document.getElementById("dlgApply").addEventListener("click", applyCompDialog);
+document.querySelectorAll("#dlgPresets [data-preset-w]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    document.getElementById("dlgW").value = btn.getAttribute("data-preset-w");
+    document.getElementById("dlgH").value = btn.getAttribute("data-preset-h");
+    updateDlgAspect();
+  });
+});
+document.getElementById("dlgW").addEventListener("input", updateDlgAspect);
+document.getElementById("dlgH").addEventListener("input", updateDlgAspect);
+document.getElementById("dlgSwap").addEventListener("click", function () {
+  var wEl = document.getElementById("dlgW"), hEl = document.getElementById("dlgH");
+  var tmp = wEl.value; wEl.value = hEl.value; hEl.value = tmp;
+  updateDlgAspect();
+});
 document.getElementById("compDialog").addEventListener("click", function (e) {
   if (e.target === this) closeCompDialog();
 });
