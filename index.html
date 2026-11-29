@@ -239,6 +239,14 @@
       .exp-bar-fill { height: 100%; background: var(--accent); width: 0%; transition: width .15s linear; }
       .section-title { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0 0 6px; }
       .divider { border-top: 1px solid var(--border-soft); margin-top: 12px; padding-top: 10px; }
+      .import-status { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 8px; background: #1d2f3d; border: 1px solid #2f5673; color: #cfe8fa; font-size: 12px; line-height: 1.45; }
+      .import-status[hidden] { display: none; }
+      .import-spinner { width: 14px; height: 14px; flex-shrink: 0; border: 2px solid #3d5a76; border-top-color: var(--accent); border-radius: 50%; animation: import-spin .8s linear infinite; }
+      @keyframes import-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .import-spinner { animation: none; } }
+      .import-note { margin-top: 8px; padding: 7px 8px; background: #2e2a1c; border: 1px solid #5a4d1f; color: #ffe9a8; font-size: 12px; line-height: 1.55; }
+      .import-note[hidden] { display: none; }
+      .import-note.ok { background: #1e3524; border-color: #2f5a3a; color: #b9e8c5; }
     </style>
   </head>
   <body>
@@ -260,9 +268,12 @@
           <div class="divider" style="margin:0; padding:10px;">
             <p class="section-title">素材を取り込む</p>
             <button type="button" class="tool-btn" id="addAssetBtn" aria-label="ファイルを選んで素材を追加">ファイルを選んで追加</button>
+            <div id="importStatus" class="import-status" hidden role="status" aria-live="polite"><span class="import-spinner" aria-hidden="true"></span><span id="importStatusText">取り込み中…</span></div>
+            <div id="importNote" class="import-note" hidden role="status" aria-live="polite"></div>
             <p class="small dim" style="margin:8px 0 0;">
               選んだファイルはこのブラウザの中だけで使われ、どこにもアップロードされません。
-              プロジェクトファイル（JSON）には素材の名前だけが記録されるため、開き直したときは素材の「再選択」が必要です。
+              動画を取り込むと、音声を分離して音声素材（WAV）と音声レイヤーを自動で作ります。分離した音声はプレビューとmp4書き出しの両方で使われます。長尺の動画は分離に時間とメモリがかかります。
+              プロジェクトファイル（JSON）には素材の名前だけが記録されるため、開き直したときは素材の「再選択」が必要です（動画を再選択すると再分離します）。
             </p>
           </div>
           <div class="divider" style="margin:0; padding:10px;">
@@ -379,7 +390,7 @@
           <p class="small dim" id="expStatus" aria-live="polite" style="margin:4px 0 0;">「書き出し開始」を押すと、コンポジション設定どおりに1フレームずつ描画してエンコードします。</p>
           <div id="expResult" style="margin-top:10px;"></div>
           <p class="small dim" style="margin:12px 0 0;">
-            注意：動画ファイル自体に埋め込まれた音声は入りません（デマックスが必要なため）。音声レイヤーに割り当てた音声ファイルだけがミックスされます（不透明度のキーフレームは音量として反映）。<br />
+            注意：動画から分離した音声は、自動で作られた音声レイヤーとしてミックスされます。分離できなかった動画に埋め込まれた音声は入りません。音声レイヤーに割り当てた音声ファイルだけがミックスされます（不透明度のキーフレームは音量として反映）。<br />
             尺が長い・解像度が高いほど書き出しに時間がかかります。幅・高さが奇数の場合は、H.264の仕様に合わせて偶数pxに丸めて書き出します。音声のAACエンコードにブラウザが対応していない場合は、映像のみで書き出します。
           </p>
           <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
@@ -942,10 +953,13 @@ function renderAssets() {
     var html = '<ul class="asset-list">';
     project.assets.forEach(function (a) {
       var hasFile = !!mediaFiles[a.id];
+      var isSplitAudio = !!a.extractedFrom;
+      var hasSplitAudio = !!a.extractedAudioId || project.assets.some(function (x) { return x.extractedFrom === a.id; });
       html += '<li class="asset-row">' +
-        '<span class="kind-badge">' + escapeHtml(KIND_LABELS[a.kind] || a.kind) + "</span>" +
+        '<span class="kind-badge">' + escapeHtml(isSplitAudio ? "分割音声" : (KIND_LABELS[a.kind] || a.kind)) + "</span>" +
         '<span class="asset-name" title="' + escapeHtml(a.name) + '">' + escapeHtml(a.name) + "</span>" +
         (a.duration != null ? '<span class="dim">' + a.duration + "s</span>" : "") +
+        (hasSplitAudio ? '<span class="file-ok">音声分離済み</span>' : "") +
         '<span class="' + (usedIds[a.id] ? "file-ok" : "dim") + '">' + (usedIds[a.id] ? "使用中" : "未使用") + "</span>" +
         '<span class="' + (hasFile ? "file-ok" : "file-ng") + '">' + (hasFile ? "ファイル選択済み" : "要再選択") + "</span>" +
         '<button type="button" class="tool-btn" data-relink="' + a.id + '">再選択</button>' +
@@ -965,8 +979,20 @@ function renderAssets() {
         var id = btn.getAttribute("data-delasset");
         delete mediaFiles[id];
         update(function (p) {
-          p.assets = p.assets.filter(function (a) { return a.id !== id; });
-          p.layers = p.layers.map(function (l) { return l.assetId === id ? Object.assign({}, l, { assetId: null }) : l; });
+          p.assets = p.assets.filter(function (a) { return a.id !== id; }).map(function (a) {
+            var c = a;
+            if (c.extractedAudioId === id) { c = Object.assign({}, c); delete c.extractedAudioId; }
+            if (c.extractedFrom === id) { c = Object.assign({}, c); delete c.extractedFrom; }
+            return c;
+          });
+          p.layers = p.layers.map(function (l) {
+            var nl = l.assetId === id ? Object.assign({}, l, { assetId: null }) : l;
+            if (nl.pairedAudioLayerId && !p.layers.some(function (x) { return x.id === nl.pairedAudioLayerId && x.assetId !== id; })) {
+              /* ペア参照は残しても害はないが、削除された素材を指す場合は掃除する */
+              if (nl.assetId === null && nl.type === "video") { var cc = Object.assign({}, nl); delete cc.pairedAudioLayerId; nl = cc; }
+            }
+            return nl;
+          });
         });
       });
     });
@@ -993,38 +1019,294 @@ function probeDuration(url, mediaKind, cb) {
   el.onerror = function () { cb(null); };
   el.src = url;
 }
+function probeDurationPromise(url, mediaKind) {
+  return new Promise(function (resolve) { probeDuration(url, mediaKind, resolve); });
+}
+
+/* ---- 動画の音声分割（decodeAudioData → 16bit PCM WAV → 音声素材＋音声レイヤー） ---- */
+var importBusyCount = 0;
+function setImportStatus(msg) {
+  var wrap = document.getElementById("importStatus");
+  var text = document.getElementById("importStatusText");
+  if (!wrap || !text) return;
+  if (msg) { wrap.hidden = false; text.textContent = msg; }
+  else { wrap.hidden = true; }
+}
+function showImportNote(msg, isOk) {
+  var el = document.getElementById("importNote");
+  if (!el) return;
+  if (!msg) { el.hidden = true; el.textContent = ""; el.className = "import-note"; return; }
+  el.hidden = false;
+  el.className = "import-note" + (isOk ? " ok" : "");
+  el.textContent = msg;
+}
+function fileToArrayBuffer(file) {
+  if (file.arrayBuffer) return file.arrayBuffer();
+  return new Promise(function (resolve, reject) {
+    var r = new FileReader();
+    r.onload = function () { resolve(r.result); };
+    r.onerror = function () { reject(r.error || new Error("read-failed")); };
+    r.readAsArrayBuffer(file);
+  });
+}
+function audioBufferToWavBlob(buffer) {
+  var numChannels = Math.min(2, Math.max(1, buffer.numberOfChannels || 1));
+  var sampleRate = buffer.sampleRate || 44100;
+  var numFrames = buffer.length || 0;
+  var blockAlign = numChannels * 2;
+  var dataSize = numFrames * blockAlign;
+  var ab = new ArrayBuffer(44 + dataSize);
+  var view = new DataView(ab);
+  function writeStr(off, s) { for (var i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); }
+  writeStr(0, "RIFF"); view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, "WAVE"); writeStr(12, "fmt ");
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true); view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true); view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true); writeStr(36, "data"); view.setUint32(40, dataSize, true);
+  var channels = [];
+  for (var ch = 0; ch < numChannels; ch++) channels.push(buffer.getChannelData(ch));
+  var offset = 44;
+  for (var i = 0; i < numFrames; i++) {
+    for (var c = 0; c < numChannels; c++) {
+      var s = Math.max(-1, Math.min(1, channels[c][i]));
+      view.setInt16(offset, s < 0 ? Math.round(s * 0x8000) : Math.round(s * 0x7fff), true);
+      offset += 2;
+    }
+  }
+  return new Blob([ab], { type: "audio/wav" });
+}
+function extractAudioFromFile(file) {
+  return fileToArrayBuffer(file).then(function (ab) {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    var ctx = null;
+    if (Ctx) { try { ctx = new Ctx(); } catch (e) { ctx = null; } }
+    if (!ctx) {
+      if (!window.OfflineAudioContext) throw new Error("no-audio-context");
+      ctx = new OfflineAudioContext(2, 44100, 44100);
+    }
+    function closeCtx() { if (ctx && ctx.close) { try { ctx.close(); } catch (e) {} } }
+    var decodePromise;
+    if (ctx.decodeAudioData.length >= 2) {
+      decodePromise = new Promise(function (resolve, reject) {
+        ctx.decodeAudioData(ab, resolve, reject);
+      });
+    } else {
+      decodePromise = ctx.decodeAudioData(ab.slice(0));
+    }
+    return Promise.resolve(decodePromise).then(function (buf) {
+      closeCtx();
+      if (!buf || !buf.duration || !buf.length || !buf.numberOfChannels) throw new Error("no-audio-track");
+      return buf;
+    }, function (err) { closeCtx(); throw err; });
+  });
+}
+function extractedAudioNameFor(videoName) {
+  var base = String(videoName || "動画").replace(/\.[^.]+$/, "");
+  return base + "（音声）.wav";
+}
+function makeExtractedAudioAsset(videoAsset, audioBuffer) {
+  var wavBlob = audioBufferToWavBlob(audioBuffer);
+  var wavUrl = URL.createObjectURL(wavBlob);
+  var audioAsset = {
+    id: uid("asset"), name: extractedAudioNameFor(videoAsset.name), kind: "bgm",
+    duration: Math.round(audioBuffer.duration * 100) / 100, extractedFrom: videoAsset.id
+  };
+  videoAsset.extractedAudioId = audioAsset.id;
+  mediaFiles[audioAsset.id] = { url: wavUrl, mediaKind: "audio" };
+  return audioAsset;
+}
+function findExtractedAudioAsset(videoAsset) {
+  if (!videoAsset) return null;
+  if (videoAsset.extractedAudioId) { var byId = assetById(videoAsset.extractedAudioId); if (byId) return byId; }
+  for (var i = 0; i < project.assets.length; i++) {
+    if (project.assets[i].extractedFrom === videoAsset.id) return project.assets[i];
+  }
+  return null;
+}
+function videoAssetHasSplitAudio(asset) {
+  if (!asset) return false;
+  if (asset.extractedAudioId) return true;
+  return project.assets.some(function (a) { return a.extractedFrom === asset.id; });
+}
+/* 既存の動画素材に新しい分割音声素材を登録し、その動画を使う映像レイヤーそれぞれに
+   同じ開始・長さの音声レイヤーを自動作成する（映像レイヤーが無い場合は素材だけ登録） */
+function applyNewExtractedAudioAsset(videoAsset, audioAsset) {
+  var pairs = [];
+  project.layers.forEach(function (vl) {
+    if (vl.type !== "video" || vl.assetId !== videoAsset.id) return;
+    if (vl.pairedAudioLayerId && layerById(vl.pairedAudioLayerId)) return;
+    if (project.layers.some(function (l) { return l.type === "audio" && l.pairedVideoLayerId === vl.id; })) return;
+    var aLayer = createLayer("audio", project.composition.duration);
+    aLayer.assetId = audioAsset.id;
+    aLayer.name = audioAsset.name;
+    aLayer.inTime = vl.inTime;
+    aLayer.outTime = vl.outTime;
+    aLayer.pairedVideoLayerId = vl.id;
+    pairs.push({ videoLayerId: vl.id, audioLayer: aLayer });
+  });
+  update(function (p) {
+    p.assets = p.assets.map(function (a) {
+      return a.id === videoAsset.id ? Object.assign({}, a, { extractedAudioId: audioAsset.id }) : a;
+    });
+    p.assets = p.assets.concat([audioAsset]);
+    pairs.forEach(function (pair) {
+      p.layers = p.layers.map(function (l) {
+        if (l.id !== pair.videoLayerId) return l;
+        var c = cloneLayer(l); c.pairedAudioLayerId = pair.audioLayer.id; return c;
+      });
+      p.layers.push(pair.audioLayer);
+    });
+  });
+  return pairs;
+}
+/* 合成バッファから分割を適用する経路（実ファイルの再分離と検証で共用） */
+function applyExtractedAudioBuffer(videoAssetId, audioBuffer) {
+  var videoAsset = assetById(videoAssetId);
+  if (!videoAsset || !audioBuffer) return null;
+  var existing = findExtractedAudioAsset(videoAsset);
+  if (existing) {
+    var wavBlob = audioBufferToWavBlob(audioBuffer);
+    mediaFiles[existing.id] = { url: URL.createObjectURL(wavBlob), mediaKind: "audio" };
+    var newDur = Math.round(audioBuffer.duration * 100) / 100;
+    update(function (p) {
+      p.assets = p.assets.map(function (a) {
+        return a.id === existing.id ? Object.assign({}, a, { duration: newDur }) : a;
+      });
+    });
+    return existing.id;
+  }
+  var copy = Object.assign({}, videoAsset);
+  var audioAsset = makeExtractedAudioAsset(copy, audioBuffer);
+  applyNewExtractedAudioAsset(videoAsset, audioAsset);
+  return audioAsset.id;
+}
+/* 映像レイヤーに分割音声つき動画素材が割り当てられたとき、対応する音声レイヤーを自動作成する */
+function maybeCreatePairedAudioLayer(videoLayerId) {
+  var vLayer = layerById(videoLayerId);
+  if (!vLayer || vLayer.type !== "video" || !vLayer.assetId) return;
+  var vAsset = assetById(vLayer.assetId);
+  var aAsset = findExtractedAudioAsset(vAsset);
+  if (!aAsset) return;
+  if (vLayer.pairedAudioLayerId && layerById(vLayer.pairedAudioLayerId)) return;
+  if (project.layers.some(function (l) { return l.type === "audio" && l.pairedVideoLayerId === videoLayerId; })) return;
+  var aLayer = createLayer("audio", project.composition.duration);
+  aLayer.assetId = aAsset.id;
+  aLayer.name = aAsset.name;
+  aLayer.inTime = vLayer.inTime;
+  aLayer.outTime = vLayer.outTime;
+  aLayer.pairedVideoLayerId = vLayer.id;
+  update(function (p) {
+    p.layers = p.layers.map(function (l) {
+      if (l.id !== videoLayerId) return l;
+      var c = cloneLayer(l); c.pairedAudioLayerId = aLayer.id; return c;
+    });
+    p.layers.push(aLayer);
+  });
+}
+/* 検証・連携用に分割まわりの関数を公開する（合成AudioBufferから本番経路を通せる） */
+window.VideoAudioSplit = {
+  audioBufferToWavBlob: audioBufferToWavBlob,
+  extractAudioFromFile: extractAudioFromFile,
+  extractedAudioNameFor: extractedAudioNameFor,
+  makeExtractedAudioAsset: makeExtractedAudioAsset,
+  findExtractedAudioAsset: findExtractedAudioAsset,
+  applyExtractedAudioBuffer: applyExtractedAudioBuffer,
+  maybeCreatePairedAudioLayer: maybeCreatePairedAudioLayer
+};
+
 function addAssetFiles(fileList) {
   var files = Array.prototype.slice.call(fileList || []);
   if (files.length === 0) return;
-  var pending = files.length;
+  showImportNote("");
+  importBusyCount += 1;
   var added = [];
+  var splitPairs = [];
+  var notes = [];
+  var chain = Promise.resolve();
   files.forEach(function (file) {
-    var mk = mediaKindOf(file);
-    if (!mk) { pending -= 1; if (pending === 0) finishAddAssets(added); return; }
-    var url = URL.createObjectURL(file);
-    probeDuration(url, mk, function (dur) {
-      var kind = mk === "video" ? "video" : mk === "image" ? "image" : "bgm";
-      var asset = { id: uid("asset"), name: file.name, kind: kind, duration: dur };
-      mediaFiles[asset.id] = { url: url, mediaKind: mk };
-      added.push(asset);
-      pending -= 1;
-      if (pending === 0) finishAddAssets(added);
+    chain = chain.then(function () {
+      var mk = mediaKindOf(file);
+      if (!mk) return;
+      var url = URL.createObjectURL(file);
+      setImportStatus("取り込み中：" + file.name + (mk === "video" ? "（音声の分離を試みています。長尺ファイルは時間とメモリがかかります）" : ""));
+      return probeDurationPromise(url, mk).then(function (dur) {
+        var kind = mk === "video" ? "video" : mk === "image" ? "image" : "bgm";
+        var asset = { id: uid("asset"), name: file.name, kind: kind, duration: dur };
+        mediaFiles[asset.id] = { url: url, mediaKind: mk };
+        added.push(asset);
+        if (mk !== "video") return;
+        return extractAudioFromFile(file).then(function (audioBuffer) {
+          var audioAsset = makeExtractedAudioAsset(asset, audioBuffer);
+          added.push(audioAsset);
+          splitPairs.push({ videoAsset: asset, audioAsset: audioAsset });
+          notes.push("「" + file.name + "」の音声を分離して「" + audioAsset.name + "」を作成し、音声レイヤーを自動配置しました。");
+        }).catch(function () {
+          notes.push("「" + file.name + "」は音声を分離できませんでした（音声トラックがないか、対応していない形式のため）。映像のみ取り込みました。");
+        });
+      });
     });
   });
+  chain.then(function () {
+    importBusyCount -= 1;
+    if (importBusyCount <= 0) { importBusyCount = 0; setImportStatus(""); }
+    if (added.length === 0) { showError("対応していないファイル形式でした（動画・画像・音声のみ）"); return; }
+    showError("");
+    if (notes.length) showImportNote(notes.join(" "), splitPairs.length > 0);
+    finishAddAssets(added, splitPairs);
+  }).catch(function () {
+    importBusyCount -= 1;
+    if (importBusyCount <= 0) { importBusyCount = 0; setImportStatus(""); }
+    if (added.length) finishAddAssets(added, splitPairs);
+  });
 }
-function finishAddAssets(added) {
+function finishAddAssets(added, splitPairs) {
   if (added.length === 0) { showError("対応していないファイル形式でした（動画・画像・音声のみ）"); return; }
   showError("");
-  update(function (p) { p.assets = p.assets.concat(added); });
+  splitPairs = splitPairs || [];
+  var createdVideoLayerIds = [];
+  update(function (p) {
+    p.assets = p.assets.concat(added);
+    splitPairs.forEach(function (pair) {
+      var compDur = p.composition.duration;
+      var dur = pair.videoAsset.duration != null && pair.videoAsset.duration > 0
+        ? Math.min(compDur, pair.videoAsset.duration) : compDur;
+      dur = Math.round(dur * 100) / 100;
+      var vLayer = createLayer("video", compDur);
+      vLayer.assetId = pair.videoAsset.id;
+      vLayer.name = pair.videoAsset.name;
+      vLayer.inTime = 0;
+      vLayer.outTime = dur;
+      var aLayer = createLayer("audio", compDur);
+      aLayer.assetId = pair.audioAsset.id;
+      aLayer.name = pair.audioAsset.name;
+      aLayer.inTime = vLayer.inTime;
+      aLayer.outTime = vLayer.outTime;
+      aLayer.pairedVideoLayerId = vLayer.id;
+      vLayer.pairedAudioLayerId = aLayer.id;
+      p.layers.push(vLayer);
+      p.layers.push(aLayer);
+      createdVideoLayerIds.push(vLayer.id);
+    });
+  });
+  if (createdVideoLayerIds.length) {
+    selectedId = createdVideoLayerIds[createdVideoLayerIds.length - 1];
+    renderRight();
+    renderTimeline();
+    renderComposition();
+  }
 }
 function relinkAssetFile(file) {
-  var asset = assetById(relinkTargetId);
+  var targetId = relinkTargetId;
   relinkTargetId = null;
+  var asset = assetById(targetId);
   if (!asset || !file) return;
   var mk = mediaKindOf(file);
   if (!mk) { showError("対応していないファイル形式でした（動画・画像・音声のみ）"); return; }
   var url = URL.createObjectURL(file);
   mediaFiles[asset.id] = { url: url, mediaKind: mk };
+  showImportNote("");
+  setImportStatus("再選択中：" + file.name + (mk === "video" && asset.kind === "video" ? "（音声の再分離を試みています。長尺ファイルは時間とメモリがかかります）" : ""));
   probeDuration(url, mk, function (dur) {
     update(function (p) {
       p.assets = p.assets.map(function (a) {
@@ -1035,6 +1317,33 @@ function relinkAssetFile(file) {
         else if (kind !== "bgm" && kind !== "se") kind = "bgm";
         return Object.assign({}, a, { name: file.name, kind: kind, duration: dur != null ? dur : a.duration });
       });
+    });
+    if (mk !== "video" || asset.kind !== "video") { setImportStatus(""); return; }
+    extractAudioFromFile(file).then(function (audioBuffer) {
+      setImportStatus("");
+      var currentVideo = assetById(asset.id) || asset;
+      var existing = findExtractedAudioAsset(currentVideo);
+      if (existing) {
+        var wavBlob = audioBufferToWavBlob(audioBuffer);
+        mediaFiles[existing.id] = { url: URL.createObjectURL(wavBlob), mediaKind: "audio" };
+        var newName = extractedAudioNameFor(file.name);
+        var newDur = Math.round(audioBuffer.duration * 100) / 100;
+        update(function (p) {
+          p.assets = p.assets.map(function (a) {
+            return a.id === existing.id ? Object.assign({}, a, { name: newName, duration: newDur }) : a;
+          });
+        });
+        showImportNote("「" + file.name + "」の音声を再分離して「" + newName + "」を更新しました。", true);
+      } else {
+        var audioAssetId = applyExtractedAudioBuffer(asset.id, audioBuffer);
+        var created = audioAssetId ? assetById(audioAssetId) : null;
+        showImportNote("「" + file.name + "」の音声を再分離して「" + (created ? created.name : extractedAudioNameFor(file.name)) + "」を作成し、音声レイヤーを自動配置しました。", true);
+      }
+      renderAssets();
+      renderComposition();
+    }).catch(function () {
+      setImportStatus("");
+      showImportNote("「" + file.name + "」は音声を再分離できませんでした（音声トラックがないか、対応していない形式のため）。映像のみで再選択しました。", false);
     });
   });
 }
@@ -1180,6 +1489,9 @@ function buildLayerEl(layer, s) {
       v.src = mf.url;
       v.playsInline = true;
       v.preload = "auto";
+      /* 分離音声がある動画は二重再生を防ぐため映像側をミュートし、音は音声レイヤー側で鳴らす
+         （書き出しのミックス対象とプレビューの聞こえ方を一致させる） */
+      if (typeof videoAssetHasSplitAudio === "function" && videoAssetHasSplitAudio(asset)) v.muted = true;
       rec.mediaEl = v;
       rec.inner = v;
       root.appendChild(v);
@@ -2082,7 +2394,10 @@ function bindPropsTab(body, layer) {
   });
   var assetSel = document.getElementById("layerAsset");
   if (assetSel) assetSel.addEventListener("change", function (e) {
-    patchLayer(lid, function (l) { var c = cloneLayer(l); c.assetId = e.target.value === "" ? null : e.target.value; return c; }, { right: false });
+    var newAssetId = e.target.value === "" ? null : e.target.value;
+    patchLayer(lid, function (l) { var c = cloneLayer(l); c.assetId = newAssetId; if (!newAssetId) delete c.pairedAudioLayerId; return c; }, { right: false });
+    /* 映像レイヤーに分割音声つき動画を割り当てたら、対応する音声レイヤーを同じ位置・長さで自動作成 */
+    if (newAssetId && typeof maybeCreatePairedAudioLayer === "function") maybeCreatePairedAudioLayer(lid);
   });
   document.getElementById("layerIn").addEventListener("input", function (e) {
     var v = Number(e.target.value) || 0;
@@ -2168,10 +2483,14 @@ function bindPropsTab(body, layer) {
     var copy = cloneLayer(src);
     copy.id = uid("layer");
     copy.name = src.name + " のコピー";
+    /* 複製は独立したレイヤーにする（ペア参照を引き継ぐと元の音声レイヤーと取り合うため） */
+    delete copy.pairedAudioLayerId;
+    delete copy.pairedVideoLayerId;
     update(function (p) {
       var idx = p.layers.findIndex(function (l) { return l.id === lid; });
       p.layers.splice(idx + 1, 0, copy);
     });
+    if (copy.type === "video" && copy.assetId && typeof maybeCreatePairedAudioLayer === "function") maybeCreatePairedAudioLayer(copy.id);
     selectedId = copy.id;
     renderRight();
     renderTimeline();
